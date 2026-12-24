@@ -34,13 +34,29 @@ fun ChecksScreen(
     tabId: String,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-
-    when (tabId) {
-        "uniform-tab" -> UniformCheckTab(viewModel)
-        "attend-tab" -> AttendanceCheckTab(viewModel)
-        "merit-tab" -> MeritCheckTab(viewModel)
+    key(tabId) {
+        Box(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            when (tabId) {
+                "uniform-tab" -> UniformCheckTab(viewModel)
+                "attend-tab" -> AttendanceCheckTab(viewModel)
+                "merit-tab" -> MeritCheckTab(viewModel)
+            }
+        }
     }
+}
+
+/** 지난 날짜의 점검을 보고 고칩니다. 앞으로의 날짜는 고를 수 없습니다. */
+@Composable
+private fun DatePick(date: String, today: String, accent: Color, onPick: (String) -> Unit) {
+    val context = LocalContext.current
+    OutlinedButton(
+        onClick = {
+            val (y, m, d) = date.split("-").map { it.toInt() }
+            android.app.DatePickerDialog(context, { _, year, month, day -> onPick(String.format(java.util.Locale.US, "%04d-%02d-%02d", year, month + 1, day)) }, y, m - 1, d)
+                .apply { datePicker.maxDate = System.currentTimeMillis() }.show()
+        },
+        modifier = Modifier.height(34.dp), contentPadding = PaddingValues(horizontal = 10.dp)
+    ) { Text("📅 $date${if (date == today) " (오늘)" else ""}", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
 }
 
 // -----------------------------------------------------------------
@@ -52,21 +68,23 @@ fun UniformCheckTab(viewModel: MainViewModel) {
     val roster by viewModel.rosterNames.collectAsState()
     val context = LocalContext.current
 
-    var selectedGradeLocal by remember { mutableStateOf(viewModel.selectedGrade) }
-    var selectedClassLocal by remember { mutableStateOf(viewModel.selectedClass) }
+    var selectedGradeLocal by remember { mutableStateOf(viewModel.myGrade() + "학년") }
+    var selectedClassLocal by remember { mutableStateOf(viewModel.myClass() + "반") }
 
     var bulkNamesText by remember { mutableStateOf("") }
     var showBulkNamesDialog by remember { mutableStateOf(false) }
     val rosterBackups by viewModel.rosterBackups.collectAsState()
     var pendingNames by remember { mutableStateOf<List<String>?>(null) }
 
+    var checkDate by remember { mutableStateOf(viewModel.todayDateString) }
+
     val activeRoster = remember(roster, selectedGradeLocal, selectedClassLocal) { viewModel.getRosterForClass(selectedGradeLocal, selectedClassLocal) }
-    val todayClassChecks = checks.filter {
-        it.grade == selectedGradeLocal && it.classNum == selectedClassLocal && it.date == viewModel.todayDateString
+    val classChecks = checks.filter {
+        it.grade == selectedGradeLocal && it.classNum == selectedClassLocal && it.date == checkDate
     }
-    val wearCount = todayClassChecks.count { it.status == "착용" }
-    val notWearCount = todayClassChecks.count { it.status == "미착용" }
-    val uncheckedCount = (24 - wearCount - notWearCount).coerceAtLeast(0)
+    val wearCount = classChecks.count { it.status == "착용" }
+    val notWearCount = classChecks.count { it.status == "미착용" }
+    val uncheckedCount = activeRoster.count { s -> s.name.isNotBlank() && classChecks.none { it.num == s.num.toString() } }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Unlock Panel
@@ -81,6 +99,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("📋 학급 점검 설정", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    DatePick(checkDate, viewModel.todayDateString, NeonAmber) { checkDate = it }
                 }
 
                 Row(
@@ -93,7 +112,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                             Text(selectedGradeLocal, color = SpaceText)
                         }
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            listOf("1학년", "2학년", "3학년").forEach {
+                            (1..6).map { "${it}학년" }.forEach {
                                 DropdownMenuItem(text = { Text(it) }, onClick = { selectedGradeLocal = it; expanded = false })
                             }
                         }
@@ -105,7 +124,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                             Text(selectedClassLocal, color = SpaceText)
                         }
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            (1..10).map { "${it}반" }.forEach {
+                            (1..20).map { "${it}반" }.forEach {
                                 DropdownMenuItem(text = { Text(it) }, onClick = { selectedClassLocal = it; expanded = false })
                             }
                         }
@@ -116,7 +135,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { viewModel.bulkSetUniformStatus(selectedGradeLocal, selectedClassLocal, "착용") },
+                        onClick = { viewModel.bulkSetUniformStatus(selectedGradeLocal, selectedClassLocal, "착용", checkDate) },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonGreen.copy(alpha = 0.15f), contentColor = NeonGreen),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(34.dp),
@@ -126,7 +145,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                     }
 
                     Button(
-                        onClick = { viewModel.bulkSetUniformStatus(selectedGradeLocal, selectedClassLocal, "미착용") },
+                        onClick = { viewModel.bulkSetUniformStatus(selectedGradeLocal, selectedClassLocal, "미착용", checkDate) },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(34.dp),
@@ -239,7 +258,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                 }
 
                 activeRoster.forEachIndexed { idx, student ->
-                    val checkObj = todayClassChecks.find { it.num == student.num.toString() }
+                    val checkObj = classChecks.find { it.num == student.num.toString() }
 
                     Row(
                         modifier = Modifier
@@ -269,7 +288,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Button(
-                                onClick = { viewModel.setUniformStatus(selectedGradeLocal, selectedClassLocal, student.num.toString(), tempName, "착용") },
+                                onClick = { viewModel.setUniformStatus(selectedGradeLocal, selectedClassLocal, student.num.toString(), tempName, "착용", checkDate) },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = if (checkObj?.status == "착용") NeonGreen else Color.White.copy(alpha = 0.05f),
                                     contentColor = if (checkObj?.status == "착용") Color.Black else SpaceTextSoft
@@ -284,7 +303,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                             Spacer(modifier = Modifier.width(6.dp))
 
                             Button(
-                                onClick = { viewModel.setUniformStatus(selectedGradeLocal, selectedClassLocal, student.num.toString(), tempName, "미착용") },
+                                onClick = { viewModel.setUniformStatus(selectedGradeLocal, selectedClassLocal, student.num.toString(), tempName, "미착용", checkDate) },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = if (checkObj?.status == "미착용") NeonRed else Color.White.copy(alpha = 0.05f),
                                     contentColor = if (checkObj?.status == "미착용") Color.Black else SpaceTextSoft
@@ -305,9 +324,9 @@ fun UniformCheckTab(viewModel: MainViewModel) {
             }
 
             // Cross-class general log
-            val crossClassChecks = checks.filter { it.date == viewModel.todayDateString }
+            val crossClassChecks = checks.filter { it.date == checkDate && it.status == "미착용" }
             if (crossClassChecks.isNotEmpty()) {
-                Text("📊 오늘 전체 교복 점검 미착용자 목록", color = NeonRed, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("📊 $checkDate 전체 미착용자 목록", color = NeonRed, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -315,7 +334,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                         .background(PanelSolid)
                         .border(1.dp, NeonRed.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
                 ) {
-                    crossClassChecks.filter { it.status == "미착용" }.forEachIndexed { index, item ->
+                    crossClassChecks.forEachIndexed { index, item ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -393,17 +412,19 @@ fun UniformCheckTab(viewModel: MainViewModel) {
 fun AttendanceCheckTab(viewModel: MainViewModel) {
     val roster by viewModel.rosterNames.collectAsState()
     val attendances by viewModel.attendances.collectAsState()
-    var selectedGradeLocal by remember { mutableStateOf(viewModel.attendSelectedGrade) }
-    var selectedClassLocal by remember { mutableStateOf(viewModel.attendSelectedClass) }
+    var selectedGradeLocal by remember { mutableStateOf(viewModel.myGrade() + "학년") }
+    var selectedClassLocal by remember { mutableStateOf(viewModel.myClass() + "반") }
+
+    var checkDate by remember { mutableStateOf(viewModel.todayDateString) }
 
     val activeRoster = remember(roster, selectedGradeLocal, selectedClassLocal) { viewModel.getRosterForClass(selectedGradeLocal, selectedClassLocal) }
-    val todayClassChecks = attendances.filter {
-        it.grade == selectedGradeLocal && it.classNum == selectedClassLocal && it.date == viewModel.todayDateString
+    val classChecks = attendances.filter {
+        it.grade == selectedGradeLocal && it.classNum == selectedClassLocal && it.date == checkDate
     }
-    val presentCount = todayClassChecks.count { it.status == "출석" }
-    val lateCount = todayClassChecks.count { it.status == "지각" }
-    val absentCount = todayClassChecks.count { it.status == "결석" }
-    val uncheckedCount = (24 - presentCount - lateCount - absentCount).coerceAtLeast(0)
+    val presentCount = classChecks.count { it.status == "출석" }
+    val lateCount = classChecks.count { it.status == "지각" }
+    val absentCount = classChecks.count { it.status == "결석" }
+    val uncheckedCount = activeRoster.count { s -> s.name.isNotBlank() && classChecks.none { it.num == s.num.toString() } }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Unlock Panel
@@ -418,6 +439,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("📋 학급 출결 설정", color = NeonGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    DatePick(checkDate, viewModel.todayDateString, NeonGreen) { checkDate = it }
                 }
 
                 Row(
@@ -430,7 +452,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                             Text(selectedGradeLocal, color = SpaceText)
                         }
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            listOf("1학년", "2학년", "3학년").forEach {
+                            (1..6).map { "${it}학년" }.forEach {
                                 DropdownMenuItem(text = { Text(it) }, onClick = { selectedGradeLocal = it; expanded = false })
                             }
                         }
@@ -442,7 +464,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                             Text(selectedClassLocal, color = SpaceText)
                         }
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            (1..10).map { "${it}반" }.forEach {
+                            (1..20).map { "${it}반" }.forEach {
                                 DropdownMenuItem(text = { Text(it) }, onClick = { selectedClassLocal = it; expanded = false })
                             }
                         }
@@ -453,7 +475,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { viewModel.bulkSetAttendanceStatus(selectedGradeLocal, selectedClassLocal, "출석") },
+                        onClick = { viewModel.bulkSetAttendanceStatus(selectedGradeLocal, selectedClassLocal, "출석", checkDate) },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonGreen.copy(alpha = 0.15f), contentColor = NeonGreen),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(34.dp),
@@ -524,7 +546,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                 }
 
                 activeRoster.forEachIndexed { idx, student ->
-                    val checkObj = todayClassChecks.find { it.num == student.num.toString() }
+                    val checkObj = classChecks.find { it.num == student.num.toString() }
 
                     Row(
                         modifier = Modifier
@@ -561,7 +583,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                                 }
 
                                 Button(
-                                    onClick = { viewModel.setAttendanceStatus(selectedGradeLocal, selectedClassLocal, student.num.toString(), tempName, status) },
+                                    onClick = { viewModel.setAttendanceStatus(selectedGradeLocal, selectedClassLocal, student.num.toString(), tempName, status, checkDate) },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = if (checkObj?.status == status) color else Color.White.copy(alpha = 0.05f),
                                         contentColor = if (checkObj?.status == status) Color.Black else SpaceTextSoft
@@ -716,7 +738,7 @@ fun MeritCheckTab(viewModel: MainViewModel) {
                             Text(logGrade, color = SpaceText)
                         }
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            listOf("1학년", "2학년", "3학년").forEach {
+                            (1..6).map { "${it}학년" }.forEach {
                                 DropdownMenuItem(text = { Text(it) }, onClick = { logGrade = it; expanded = false })
                             }
                         }
@@ -728,7 +750,7 @@ fun MeritCheckTab(viewModel: MainViewModel) {
                             Text(logClass, color = SpaceText)
                         }
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            (1..10).map { "${it}반" }.forEach {
+                            (1..20).map { "${it}반" }.forEach {
                                 DropdownMenuItem(text = { Text(it) }, onClick = { logClass = it; expanded = false })
                             }
                         }
@@ -812,6 +834,9 @@ fun MeritCheckTab(viewModel: MainViewModel) {
 
             // Detailed Logs
             Text("📋 부여 내역 로그", color = SpaceTextSoft, fontSize = 13.sp)
+            if (viewModel.isTeacher()) TextButton(onClick = askBeforeClear("우리 학교의 상벌점 기록을 모두 지워요.") { viewModel.clearMeritData() }, modifier = Modifier.align(Alignment.End)) {
+                Text("전체초기화", color = NeonRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -162,7 +162,7 @@ fun RentalScreen(
                         Text(rentGrade, fontSize = 12.sp)
                     }
                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        listOf("1학년", "2학년", "3학년").forEach {
+                        (1..6).map { "${it}학년" }.forEach {
                             DropdownMenuItem(
                                 text = { Text(it) },
                                 onClick = { rentGrade = it; expanded = false }
@@ -183,7 +183,7 @@ fun RentalScreen(
                         Text(rentClass, fontSize = 12.sp)
                     }
                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        (1..10).map { "${it}반" }.forEach {
+                        (1..20).map { "${it}반" }.forEach {
                             DropdownMenuItem(
                                 text = { Text(it) },
                                 onClick = { rentClass = it; expanded = false }

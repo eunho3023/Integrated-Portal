@@ -96,14 +96,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 
     // Active selected grade & class for uniform / attendance checks / votes
-    var selectedGrade by mutableStateOf("1학년")
-    var selectedClass by mutableStateOf("1반")
 
-    var attendSelectedGrade by mutableStateOf("1학년")
-    var attendSelectedClass by mutableStateOf("1반")
 
-    var voteSelectedGrade by mutableStateOf("1")
-    var voteSelectedClass by mutableStateOf("1")
 
     // Filter states for Rental tab
     var rentSearchKeyword by mutableStateOf("")
@@ -350,12 +344,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getWrongAnswersFlow(schoolId)
         }
+        .map { all -> all.map { it.copy(aiAnalysis = realAi(it.aiAnalysis), aiSimilarQuestion = realAi(it.aiSimilarQuestion)) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val questions: StateFlow<List<QuestionEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getQuestionsFlow(schoolId)
         }
+        .map { all -> all.map { q -> q.copy(answersData = q.answersData.split("\n\n---\n\n").filterNot(::isFakeAi).joinToString("\n\n---\n\n")) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val projectGroups: StateFlow<List<ProjectGroupEntity>> = activeSchoolIdFlow
@@ -649,20 +645,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setUniformStatus(grade: String, classNum: String, num: String, name: String, status: String) {
+    fun setUniformStatus(grade: String, classNum: String, num: String, name: String, status: String, date: String = todayDateString) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
-            // Remove previous today checks
             val all = uniformChecks.value
-            val existing = all.find { it.grade == grade && it.classNum == classNum && it.num == num && it.date == todayDateString }
+            val existing = all.find { it.grade == grade && it.classNum == classNum && it.num == num && it.date == date }
             val id = existing?.id ?: System.currentTimeMillis() + (num.toIntOrNull() ?: 0)
-            val newCheck = UniformCheckEntity(id, schoolId, grade, classNum, num, name, status, todayDateString)
+            val newCheck = UniformCheckEntity(id, schoolId, grade, classNum, num, name, status, date)
             repository.insertUniformChecks(listOf(newCheck))
         }
     }
 
-    fun bulkSetUniformStatus(grade: String, classNum: String, status: String) {
+    fun bulkSetUniformStatus(grade: String, classNum: String, status: String, date: String = todayDateString) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
@@ -672,14 +667,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             roster.filter { it.name.isNotBlank() }.forEach { student ->
                 list.add(
                     UniformCheckEntity(
-                        uniformChecks.value.find { it.grade == grade && it.classNum == classNum && it.num == student.num.toString() && it.date == todayDateString }?.id ?: (baseTime + student.num),
+                        uniformChecks.value.find { it.grade == grade && it.classNum == classNum && it.num == student.num.toString() && it.date == date }?.id ?: (baseTime + student.num),
                         schoolId,
                         grade,
                         classNum,
                         student.num.toString(),
                         student.name,
                         status,
-                        todayDateString
+                        date
                     )
                 )
             }
@@ -708,19 +703,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // -------------------------------------------------------------
     // ATTENDANCE OPERATIONS
     // -------------------------------------------------------------
-    fun setAttendanceStatus(grade: String, classNum: String, num: String, name: String, status: String) {
+    fun setAttendanceStatus(grade: String, classNum: String, num: String, name: String, status: String, date: String = todayDateString) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
             val all = attendances.value
-            val existing = all.find { it.grade == grade && it.classNum == classNum && it.num == num && it.date == todayDateString }
+            val existing = all.find { it.grade == grade && it.classNum == classNum && it.num == num && it.date == date }
             val id = existing?.id ?: (System.currentTimeMillis() + (num.toIntOrNull() ?: 0))
-            val check = AttendanceEntity(id, schoolId, grade, classNum, num, name, status, todayDateString)
+            val check = AttendanceEntity(id, schoolId, grade, classNum, num, name, status, date)
             repository.insertAttendances(listOf(check))
         }
     }
 
-    fun bulkSetAttendanceStatus(grade: String, classNum: String, status: String) {
+    fun bulkSetAttendanceStatus(grade: String, classNum: String, status: String, date: String = todayDateString) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
@@ -730,14 +725,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             roster.filter { it.name.isNotBlank() }.forEach { student ->
                 list.add(
                     AttendanceEntity(
-                        attendances.value.find { it.grade == grade && it.classNum == classNum && it.num == student.num.toString() && it.date == todayDateString }?.id ?: (baseTime + student.num),
+                        attendances.value.find { it.grade == grade && it.classNum == classNum && it.num == student.num.toString() && it.date == date }?.id ?: (baseTime + student.num),
                         schoolId,
                         grade,
                         classNum,
                         student.num.toString(),
                         student.name,
                         status,
-                        todayDateString
+                        date
                     )
                 )
             }
@@ -897,6 +892,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         showToast("🗳️ 투표했습니다.")
     }
 
+    fun myGrade(): String = currentUser?.grade.orEmpty().ifBlank { "1" }
+    fun myClass(): String = currentUser?.classNum.orEmpty().ifBlank { "1" }
+
     /** 학년이 비어 있으면 학교 전체 투표입니다. */
     fun canVote(vote: VoteEntity): Boolean = vote.grade.isEmpty() || (vote.grade == currentUser?.grade && vote.classNum == currentUser?.classNum)
 
@@ -907,6 +905,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.closeVote(vote)
             showToast("🔒 투표가 마감되었습니다.")
+        }
+    }
+
+    fun deleteVote(vote: VoteEntity) {
+        if (!allow(isLeaderUp(), "반장·실장")) return
+        viewModelScope.launch {
+            repository.deleteVote(vote)
+            showToast("🗑 투표를 삭제했어요.")
         }
     }
 
@@ -962,6 +968,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val updated = item.copy(status = "찾아감", claimant = claimant)
             repository.insertLostItem(updated)
             showToast("✅ [찾아감] 처리 완료.")
+        }
+    }
+
+    fun deleteLostItem(item: LostItemEntity) {
+        if (!allow(isLeaderUp(), "반장·실장")) return
+        viewModelScope.launch {
+            repository.deleteLostItem(item)
+            showToast("🗑 분실물 기록을 삭제했어요.")
         }
     }
 
@@ -1198,8 +1212,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // -------------------------------------------------------------
     // TIMETABLE METHODS
     // -------------------------------------------------------------
+    /** 시간표에서 고른 반(고른 사람 uid, 학년, 반). 고르지 않았으면 내 반을 봅니다. */
+    private var timetablePick by mutableStateOf<Triple<String, String, String>?>(null)
+    fun timetableClass(): Pair<String, String> = timetablePick?.takeIf { it.first == currentUser?.uid }?.let { it.second to it.third }
+        ?: (myGrade() to myClass())
+    fun pickTimetableClass(grade: String, classNum: String) { timetablePick = Triple(currentUser?.uid ?: return, grade, classNum) }
+
     val timetableList: StateFlow<List<TimetableEntity>> = snapshotFlow {
-        Triple(currentSchool?.schoolId ?: "", currentUser?.grade ?: "1", currentUser?.classNum ?: "1")
+        val (grade, classNum) = timetableClass()
+        Triple(currentSchool?.schoolId ?: "", grade, classNum)
     }.flatMapLatest { (schId, gr, cl) ->
         if (schId.isNotEmpty()) {
             repository.getTimetableFlow(schId, gr, cl)
@@ -1211,19 +1232,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveTimetableEntry(dayOfWeek: String, period: Int, subject: String, teacherName: String = "", classroom: String = "") {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val user = currentUser ?: return
+        val (grade, classNum) = timetableClass()
         viewModelScope.launch {
-            val id = "${user.schoolId}-${user.grade}-${user.classNum}-$dayOfWeek-$period"
+            val id = "${user.schoolId}-${grade}-${classNum}-$dayOfWeek-$period"
             val entry = TimetableEntity(
                 id = id,
                 schoolId = user.schoolId,
-                grade = user.grade,
-                classNum = user.classNum,
+                grade = grade,
+                classNum = classNum,
                 dayOfWeek = dayOfWeek,
                 period = period,
                 subject = subject.trim(),
                 teacherName = teacherName.trim(),
                 classroom = classroom.trim()
             )
+            if (entry.subject.isEmpty()) {
+                repository.deleteTimetable(entry)
+                showToast("📅 ${dayOfWeek}요일 ${period}교시를 비웠어요.")
+                return@launch
+            }
             repository.insertTimetables(listOf(entry))
             showToast("📅 ${dayOfWeek}요일 ${period}교시 [$subject] 시간표가 저장되었습니다.")
         }
@@ -1232,6 +1259,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun seedDefaultTimetableForClass() {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val user = currentUser ?: return
+        val (grade, classNum) = timetableClass()
         viewModelScope.launch {
             val days = listOf("월", "화", "수", "목", "금")
             val sampleSubjects = listOf(
@@ -1246,30 +1274,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val subjects = sampleSubjects[dayIdx]
                 subjects.forEachIndexed { pIdx, sub ->
                     val period = pIdx + 1
-                    val id = "${user.schoolId}-${user.grade}-${user.classNum}-$day-$period"
+                    val id = "${user.schoolId}-${grade}-${classNum}-$day-$period"
                     list.add(
                         TimetableEntity(
                             id = id,
                             schoolId = user.schoolId,
-                            grade = user.grade,
-                            classNum = user.classNum,
+                            grade = grade,
+                            classNum = classNum,
                             dayOfWeek = day,
                             period = period,
                             subject = sub,
-                            teacherName = when (sub) {
-                                "국어" -> "김국어 선생님"
-                                "수학" -> "이수학 선생님"
-                                "영어" -> "박영어 선생님"
-                                "과학" -> "최과학 선생님"
-                                else -> "담임 선생님"
-                            },
-                            classroom = "${user.grade}-${user.classNum} 교실"
+                            teacherName = "",
+                            classroom = ""
                         )
                     )
                 }
             }
             repository.insertTimetables(list)
-            showToast("📅 ${user.grade}학년 ${user.classNum}반 표준 시간표가 생성되었습니다.")
+            showToast("📅 ${grade}학년 ${classNum}반 표준 시간표가 생성되었습니다.")
         }
     }
 
@@ -1315,118 +1337,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // -------------------------------------------------------------
-    // GEMINI AI & WRONG ANSWERS & Q&A METHODS
+    // WRONG ANSWERS & Q&A METHODS
+    // 이 앱에는 아직 AI가 연결되어 있지 않습니다. 키는 앱에 넣지 말고 서버에 둬야 합니다.
     // -------------------------------------------------------------
-    suspend fun callGeminiApi(prompt: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val apiKey = try {
-            com.example.BuildConfig.GEMINI_API_KEY
-        } catch (e: Exception) {
-            ""
-        }
-
-        if (apiKey.isEmpty() || apiKey == "MY_GEMINI_API_KEY") {
-            return@withContext generateFallbackResponse(prompt)
-        }
-
-        try {
-            val url = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=$apiKey")
-            val conn = url.openConnection() as java.net.HttpURLConnection
-            conn.requestMethod = "POST"
-            conn.setRequestProperty("Content-Type", "application/json")
-            conn.connectTimeout = 30000
-            conn.readTimeout = 30000
-            conn.doOutput = true
-
-            val jsonBody = org.json.JSONObject().apply {
-                val contents = org.json.JSONArray().apply {
-                    val contentObj = org.json.JSONObject().apply {
-                        val parts = org.json.JSONArray().apply {
-                            val partObj = org.json.JSONObject().apply {
-                                put("text", prompt)
-                            }
-                            put(partObj)
-                        }
-                        put("parts", parts)
-                    }
-                    put(contentObj)
-                }
-                put("contents", contents)
-            }
-
-            conn.outputStream.use { os ->
-                os.write(jsonBody.toString().toByteArray(Charsets.UTF_8))
-            }
-
-            val code = conn.responseCode
-            if (code == 200) {
-                val responseText = conn.inputStream.bufferedReader().use { it.readText() }
-                val jsonResponse = org.json.JSONObject(responseText)
-                val candidates = jsonResponse.optJSONArray("candidates")
-                if (candidates != null && candidates.length() > 0) {
-                    val firstCandidate = candidates.getJSONObject(0)
-                    val content = firstCandidate.optJSONObject("content")
-                    val parts = content?.optJSONArray("parts")
-                    if (parts != null && parts.length() > 0) {
-                        val text = parts.getJSONObject(0).optString("text", "")
-                        if (text.isNotEmpty()) return@withContext text
-                    }
-                }
-                generateFallbackResponse(prompt)
-            } else {
-                generateFallbackResponse(prompt)
-            }
-        } catch (e: Exception) {
-            generateFallbackResponse(prompt)
-        }
-    }
-
-    private fun generateFallbackResponse(prompt: String): String {
-        return when {
-            prompt.contains("오답노트") || prompt.contains("취약점") -> {
-                """
-                📌 [Gemini AI 맞춤형 취약점 분석 리포트]
-                
-                1. 🔍 취약 개념 및 오답 원인 진단:
-                - 학생이 제출한 오답 및 풀이 과정 분석 결과, 해당 단원의 핵심 공식 및 개념 적용에서 오개념이 확인되었습니다.
-                - 특히 조건에 따른 예외 처리 및 수식 전개 과정에서의 기본 공식 미숙지가 주요 오답 요인입니다.
-
-                2. 💡 단계별 맞춤 해설 & 클리닉:
-                - 1단계: 핵심 정리를 통해 문제의 필수 정의를 재확인하세요.
-                - 2단계: 주어진 조건값을 표준 공식에 정확히 대입합니다.
-                - 3단계: 풀이 후 검산 과정을 거쳐 오답 가능성을 최소화합니다.
-
-                3. 📝 실전 개념 요약:
-                - "핵심 공식 개념을 완벽히 파악하고, 문제의 조건 단서를 먼저 체크하는 습관이 중요합니다."
-                """.trimIndent()
-            }
-            prompt.contains("유사 문제") || prompt.contains("유사문제") -> {
-                """
-                📝 [AI 생성 맞춤형 유사 연습 문제]
-                
-                [문제]
-                취약 개념을 복습하기 위한 다음 문제를 풀어보세요.
-                철수가 상점에서 물품 3개를 구입하고 10,000원을 냈습니다. 거스름돈이 1,600원일 때, 물품 1개의 평균 가격을 구하시오.
-
-                [정답 및 간단 해설]
-                - 총 지출 금액: 10,000 - 1,600 = 8,400원
-                - 물품 1개 가격: 8,400 ÷ 3 = 2,800원
-                - 정답: 2,800원
-                """.trimIndent()
-            }
-            else -> {
-                """
-                🤖 [Gemini AI 튜터 멘토링 답변]
-                
-                질문하신 내용에 대한 맞춤형 해설입니다:
-                
-                1. 📌 개념 이해: 문제에서 요구하는 핵심 개념을 정확히 파악하는 것이 우선입니다.
-                2. ✍️ 풀이 방법: Step-by-Step 접근법을 활용하여 한 단계씩 수식을 차분하게 풀어나가세요.
-                3. 💡 학습 팁: 오답의 원인을 직접 기록하고 유사 문제를 2~3회 반복 습득하면 완벽히 마스터할 수 있습니다!
-                """.trimIndent()
-            }
-        }
-    }
-
     // --- Wrong Answer Methods ---
     fun addWrongAnswer(
         subject: String,
@@ -1456,42 +1369,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun analyzeWrongAnswerWithGemini(wrongAnswer: WrongAnswerEntity) {
-        viewModelScope.launch {
-            showToast("🤖 Gemini AI가 취약점 분석 및 클리닉을 작성 중입니다...")
-            val prompt = """
-                당신은 친절하고 전문적인 대한민국 학교 AI 학습 튜터입니다.
-                다음 오답노트 정보를 바탕으로 학생의 맞춤형 취약점을 분석하고 상세 해설과 1개의 유사 연습 문제를 생성해주세요.
-
-                - 과목: ${wrongAnswer.subject}
-                - 문제 제목: ${wrongAnswer.problemTitle}
-                - 문제 내용: ${wrongAnswer.problemDescription}
-                - 학생 오답: ${wrongAnswer.studentAnswer}
-                - 정답: ${wrongAnswer.correctAnswer}
-                - 오답 이유: ${wrongAnswer.errorReason}
-
-                형식:
-                1. 취약점 개념 및 오답 원인 진단
-                2. Step-by-Step 단계별 정답 해설
-                3. 핵심 요약 꿀팁
-            """.trimIndent()
-
-            val analysisResult = callGeminiApi(prompt)
-
-            val similarPrompt = """
-                과목 [${wrongAnswer.subject}], 문제 [${wrongAnswer.problemTitle}]의 취약 개념을 복습할 수 있는 유사 연습 문제 1개와 정답/해설을 작성해주세요.
-            """.trimIndent()
-            val similarResult = callGeminiApi(similarPrompt)
-
-            val updated = wrongAnswer.copy(
-                aiAnalysis = analysisResult,
-                aiSimilarQuestion = similarResult
-            )
-            repository.insertWrongAnswer(updated)
-            showToast("✨ AI 맞춤 분석 및 유사 문제 처리가 완료되었습니다!")
-        }
-    }
-
     fun deleteWrongAnswer(wrongAnswer: WrongAnswerEntity) {
         viewModelScope.launch {
             repository.deleteWrongAnswer(wrongAnswer)
@@ -1504,8 +1381,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         subject: String,
         level: String,
         title: String,
-        content: String,
-        isPublic: Boolean = true
+        content: String
     ) {
         val schoolId = currentUser?.schoolId ?: return
         val item = QuestionEntity(
@@ -1518,49 +1394,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             title = title,
             content = content,
             status = "답변대기",
-            date = todayDateString,
-            isPublic = isPublic
+            date = todayDateString
         )
         viewModelScope.launch {
             repository.insertQuestion(item)
-            if (isPublic) {
-                showToast("❓ [전체공개] 질문이 등록되었습니다. 가입자 모두에게 공유됩니다.")
-            } else {
-                showToast("🔒 [비공개 AI 전용] 질문이 등록되었습니다. AI 튜터 답변이 즉시 생성됩니다.")
-                answerQuestionWithGemini(item)
-            }
-        }
-    }
-
-    fun answerQuestionWithGemini(question: QuestionEntity) {
-        viewModelScope.launch {
-            showToast("⚡ Gemini AI가 [${question.level}] 수준 맞춤형 답변을 작성 중입니다...")
-            val prompt = """
-                당신은 학교 맞춤형 실시간 AI 학습 튜터입니다.
-                다음 질문에 대해 학생의 난이도 수준 [${question.level}]에 맞게 이해하기 쉽게 친절하게 설명해주세요.
-
-                - 과목: ${question.subject}
-                - 질문 난이도: ${question.level} (기초는 쉬운 비유 활용, 심화는 개념 응용 수식 자세히)
-                - 질문 제목: ${question.title}
-                - 질문 내용: ${question.content}
-            """.trimIndent()
-
-            val aiAnswer = callGeminiApi(prompt)
-            val me = currentUser ?: return@launch
-            if (question.isPublic) {
-                repository.addAnswer(question, me, "$AI_ANSWER_PREFIX\n$aiAnswer", todayDateString)
-            } else {
-                val block = "$AI_ANSWER_PREFIX ($todayDateString):\n$aiAnswer"
-                repository.insertQuestion(question.copy(status = "답변완료", answersData = if (question.answersData.isEmpty()) block else "${question.answersData}\n\n---\n\n$block"))
-            }
-            showToast("✨ AI 튜터 맞춤 답변이 등록되었습니다!")
+            showToast("❓ 질문을 올렸어요. 우리 학교 모두가 볼 수 있어요.")
         }
     }
 
     fun addHumanAnswerToQuestion(question: QuestionEntity, answerText: String) {
         val me = currentUser ?: return
         if (!question.isPublic) {
-            showToast("🔒 비공개 질문에는 AI 튜터만 답할 수 있습니다.")
+            showToast("🔒 비공개 질문에는 답변을 달 수 없어요.")
             return
         }
         repository.addAnswer(question, me, answerText, todayDateString)

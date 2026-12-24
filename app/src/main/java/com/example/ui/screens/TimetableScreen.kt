@@ -30,6 +30,7 @@ import com.example.viewmodel.MainViewModel
 fun TimetableScreen(viewModel: MainViewModel) {
     val user = viewModel.currentUser
     val school = viewModel.currentSchool
+    val (grade, classNum) = viewModel.timetableClass()
     val timetables by viewModel.timetableList.collectAsState()
 
     var showEditDialog by remember { mutableStateOf(false) }
@@ -86,27 +87,32 @@ fun TimetableScreen(viewModel: MainViewModel) {
                         )
                     }
 
-                    Button(
-                        onClick = { viewModel.seedDefaultTimetableForClass() },
+                    if (viewModel.isLeaderUp()) Button(
+                        onClick = askBeforeClear("${grade}학년 ${classNum}반에 지금 적힌 과목이 예시 시간표로 바뀌어요.", "표준 시간표를 넣을까요?", "넣기") { viewModel.seedDefaultTimetableForClass() },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonCyan.copy(alpha = 0.15f), contentColor = NeonCyan),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("표준 시간표 초기화", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("표준 시간표 넣기", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
                 Text(
-                    text = "소속: ${school?.name ?: "미지정"} | ${user?.grade ?: "1"}학년 ${user?.classNum ?: "1"}반 (${user?.num ?: "1"}번 ${user?.displayName ?: ""})",
+                    text = "${school?.name ?: "미지정"} | ${grade}학년 ${classNum}반${if (grade == user?.grade && classNum == user.classNum) " (우리 반)" else ""}",
                     color = SpaceText,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
 
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NumberPick(grade, 6, "학년", Modifier.weight(1f)) { viewModel.pickTimetableClass(it, classNum) }
+                    NumberPick(classNum, 20, "반", Modifier.weight(1f)) { viewModel.pickTimetableClass(grade, it) }
+                }
+
                 Text(
-                    text = "💡 각 교시를 클릭하면 과목명, 담당 선생님, 교실 정보를 수정할 수 있습니다.",
+                    text = if (viewModel.isLeaderUp()) "💡 칸을 누르면 과목, 선생님, 교실을 고칠 수 있어요. 과목을 비우면 지워요." else "💡 시간표는 반장·실장 이상이 고칠 수 있어요.",
                     color = SpaceTextSoft,
                     fontSize = 11.5.sp
                 )
@@ -194,7 +200,7 @@ fun TimetableScreen(viewModel: MainViewModel) {
                                         else BorderGlow.copy(alpha = 0.1f),
                                         RoundedCornerShape(6.dp)
                                     )
-                                    .clickable {
+                                    .clickable(enabled = viewModel.isLeaderUp()) {
                                         selectedDay = day
                                         selectedPeriod = period
                                         editSubject = entry?.subject ?: ""
@@ -228,7 +234,7 @@ fun TimetableScreen(viewModel: MainViewModel) {
                                             )
                                         }
                                     }
-                                } else {
+                                } else if (viewModel.isLeaderUp()) {
                                     Icon(
                                         Icons.Default.Add,
                                         contentDescription = "Add subject",
@@ -332,5 +338,14 @@ fun TimetableScreen(viewModel: MainViewModel) {
             containerColor = PanelSolid,
             shape = RoundedCornerShape(14.dp)
         )
+    }
+}
+
+@Composable
+private fun NumberPick(value: String, max: Int, unit: String, modifier: Modifier, onPick: (String) -> Unit) = Box(modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text("$value$unit", color = SpaceText) }
+    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        (1..max).forEach { n -> DropdownMenuItem(text = { Text("$n$unit") }, onClick = { expanded = false; onPick("$n") }) }
     }
 }

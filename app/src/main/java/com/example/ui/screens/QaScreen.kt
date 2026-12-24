@@ -43,7 +43,6 @@ fun QaScreen(
     var levelInput by remember { mutableStateOf("기본") }
     var titleInput by remember { mutableStateOf("") }
     var contentInput by remember { mutableStateOf("") }
-    var isPublicInput by remember { mutableStateOf(true) }
 
     val currentUid = viewModel.currentUser?.uid ?: ""
     val currentUserRole = viewModel.currentUser?.role ?: ""
@@ -111,7 +110,7 @@ fun QaScreen(
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "수준별 질문 등록 & AI 튜터 답변",
+                                    text = "선생님과 친구에게 묻고 답해요",
                                     fontSize = 11.sp,
                                     color = SpaceTextSoft,
                                     maxLines = 1,
@@ -231,7 +230,7 @@ fun QaScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     Text("조건에 해당되는 Q&A 질문이 없습니다.", fontSize = 14.sp, color = SpaceTextSoft)
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text("새로운 질문을 올려 AI 튜터와 교사/동료의 맞춤 답변을 받아보세요!", fontSize = 12.sp, color = NeonCyan)
+                    Text("새로운 질문을 올려 선생님과 친구의 답변을 받아 보세요!", fontSize = 12.sp, color = NeonCyan)
                 }
             }
         } else {
@@ -239,7 +238,6 @@ fun QaScreen(
                 filteredList.forEach { q ->
                     QuestionCard(
                         item = q,
-                        onAiAnswerClick = { viewModel.answerQuestionWithGemini(q) },
                         onHumanAnswerClick = { selectedQuestionForAnswer = q },
                         onViewDetailClick = { selectedQuestionForViewDetail = q },
                         onDeleteClick = { viewModel.deleteQuestion(q) }
@@ -286,12 +284,10 @@ fun QaScreen(
                             subject = subjectInput,
                             level = levelInput,
                             title = titleInput,
-                            content = contentInput,
-                            isPublic = isPublicInput
+                            content = contentInput
                         )
                         titleInput = ""
                         contentInput = ""
-                        isPublicInput = true
                         showAddModal = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = NeonCyan)
@@ -316,53 +312,7 @@ fun QaScreen(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("🔒 공개 범위 선택", fontSize = 12.sp, color = NeonCyan, fontWeight = FontWeight.Bold)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = isPublicInput,
-                            onClick = { isPublicInput = true },
-                            label = { Text("🌐 전체 공개", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NeonCyan,
-                                selectedLabelColor = Color.Black,
-                                containerColor = PanelGlass,
-                                labelColor = SpaceText
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = !isPublicInput,
-                            onClick = { isPublicInput = false },
-                            label = { Text("🔒 비공개 (AI 전용)", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NeonPurple,
-                                selectedLabelColor = Color.White,
-                                containerColor = PanelGlass,
-                                labelColor = SpaceText
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = PanelGlass,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = if (isPublicInput) {
-                                "📢 전체 공개: 가입한 모든 사용자(교사, 동료)와 AI가 답변을 확인할 수 있습니다."
-                            } else {
-                                "🔒 비공개: 나만 확인할 수 있으며, AI 튜터가 전용으로 맞춤 답변을 제공합니다."
-                            },
-                            fontSize = 11.sp,
-                            color = SpaceTextSoft,
-                            modifier = Modifier.padding(8.dp)
-                        )
-                    }
+                    Text("📢 질문은 우리 학교 모두가 볼 수 있어요.\n$NO_AI", fontSize = 11.sp, color = SpaceTextSoft)
 
                     Spacer(modifier = Modifier.height(4.dp))
 
@@ -527,7 +477,7 @@ fun QaScreen(
                     Text("💬 등록된 답변 (${if (q.answersData.isEmpty()) 0 else q.answersData.split("---").size}개)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
 
                     if (q.answersData.isEmpty()) {
-                        Text("아직 등록된 답변이 없습니다. AI 튜터에게 1초 답변을 받아보세요!", fontSize = 12.sp, color = SpaceTextSoft)
+                        Text("아직 등록된 답변이 없어요.", fontSize = 12.sp, color = SpaceTextSoft)
                     } else {
                         val answerBlocks = q.answersData.split("---")
                         answerBlocks.forEach { block ->
@@ -555,7 +505,6 @@ fun QaScreen(
 @Composable
 fun QuestionCard(
     item: QuestionEntity,
-    onAiAnswerClick: () -> Unit,
     onHumanAnswerClick: () -> Unit,
     onViewDetailClick: () -> Unit,
     onDeleteClick: () -> Unit
@@ -588,7 +537,7 @@ fun QuestionCard(
                         color = if (item.isPublic) NeonCyan.copy(alpha = 0.2f) else NeonPurple.copy(alpha = 0.2f)
                     ) {
                         Text(
-                            text = if (item.isPublic) "🌐 전체공개" else "🔒 비공개 AI전용",
+                            text = if (item.isPublic) "🌐 전체공개" else "🔒 이 폰에만 저장",
                             color = if (item.isPublic) NeonCyan else NeonPurple,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -668,18 +617,6 @@ fun QuestionCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Button(
-                            onClick = onAiAnswerClick,
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonPurple),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1.2f),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                        ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("⚡ AI 즉시 답변", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-
-                        Button(
                             onClick = onHumanAnswerClick,
                             colors = ButtonDefaults.buttonColors(containerColor = NeonGreen),
                             shape = RoundedCornerShape(8.dp),
@@ -692,18 +629,7 @@ fun QuestionCard(
                         }
                     }
                 } else {
-                    // Private Q&A (AI only)
-                    Button(
-                        onClick = onAiAnswerClick,
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonPurple),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
-                    ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("🔒 AI 튜터 맞춤 답변 요청 / 재생성", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
+                    Text(NO_AI, fontSize = 11.sp, color = SpaceTextSoft)
                 }
 
                 OutlinedButton(
