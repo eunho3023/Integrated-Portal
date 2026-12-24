@@ -26,7 +26,7 @@ function render() {
   const body = h('div', { cls: 'stack' });
   root.replaceChildren(h('div', { cls: 'topbar' }, toggle, h('strong', {}, state.school.name)),
     h('div', { cls: 'shell' }, nav, h('main', {}, h('header', {}, h('h1', {}, page.title), btn('로그아웃', logout, { cls: 'small' })), emulated && h('p', { cls: 'muted' }, '테스트용 에뮬레이터에 연결됨'), body)));
-  document.title = `${page.title} · 통합 관리 시스템`;
+  document.title = `${page.title} · 스쿨노트`;
   // watch: 데이터가 바뀔 때마다 그 부분만 다시 그립니다.
   const watch = (ref, draw) => {
     const slot = h('div', { cls: 'stack' }, h('p', { cls: 'muted' }, '불러오는 중…'));
