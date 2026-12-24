@@ -72,8 +72,7 @@ class AppRepository(private val appDao: AppDao) {
         Fb.root.updateChildren(changes + stock).awaitTask()
     }
     suspend fun clearRentals(schoolId: String, ids: List<Long>, stocks: List<ItemStockEntity>) {
-        appDao.clearRentals(schoolId)
-        send("", ids.associate { "rentals/$schoolId/$it" to null } + stocks.associate { "item_stocks/$schoolId/${it.id}/rented" to 0 })
+        Fb.root.updateChildren(ids.associate { "rentals/$schoolId/$it" to null } + stocks.associate { "item_stocks/$schoolId/${it.id}/rented" to 0 }).awaitTask()
     }
 
     fun getItemStocksFlow(schoolId: String): Flow<List<ItemStockEntity>> = appDao.getItemStocksFlow(schoolId)
@@ -101,6 +100,20 @@ class AppRepository(private val appDao: AppDao) {
     suspend fun insertRosterNames(names: List<RosterNameEntity>) {
         appDao.insertRosterNames(names)
         names.groupBy { it.schoolId }.forEach { (school, list) -> send("roster_names/$school", list.associateBy { it.id }) }
+    }
+
+    /** 한 반의 명단을 통째로 바꾸고, 바꾸기 전 명단을 roster_backups 에 남깁니다. */
+    suspend fun replaceRoster(schoolId: String, grade: String, classNum: String, oldIds: List<String>, before: List<String>, next: List<String>) {
+        val key = "$grade-$classNum"
+        val changes = mutableMapOf<String, Any?>()
+        oldIds.forEach { changes["roster_names/$schoolId/$it"] = null }
+        next.forEachIndexed { i, name ->
+            val id = "$schoolId-$key-${i + 1}"
+            if (name.isNotEmpty()) changes["roster_names/$schoolId/$id"] = RosterNameEntity(id, schoolId, grade, classNum, i + 1, name)
+        }
+        if (before.isNotEmpty()) changes["roster_backups/$schoolId/$key"] = mapOf(
+            "schoolId" to schoolId, "grade" to grade, "classNum" to classNum, "names" to before.joinToString("\n"), "savedAt" to System.currentTimeMillis())
+        Fb.root.updateChildren(changes).awaitTask()
     }
 
     fun getUniformChecksFlow(schoolId: String): Flow<List<UniformCheckEntity>> = appDao.getUniformChecksFlow(schoolId)

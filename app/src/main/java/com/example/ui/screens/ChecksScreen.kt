@@ -57,8 +57,10 @@ fun UniformCheckTab(viewModel: MainViewModel) {
 
     var bulkNamesText by remember { mutableStateOf("") }
     var showBulkNamesDialog by remember { mutableStateOf(false) }
+    val rosterBackups by viewModel.rosterBackups.collectAsState()
+    var pendingNames by remember { mutableStateOf<List<String>?>(null) }
 
-    val activeRoster = viewModel.getRosterForClass(selectedGradeLocal, selectedClassLocal)
+    val activeRoster = remember(roster, selectedGradeLocal, selectedClassLocal) { viewModel.getRosterForClass(selectedGradeLocal, selectedClassLocal) }
     val todayClassChecks = checks.filter {
         it.grade == selectedGradeLocal && it.classNum == selectedClassLocal && it.date == viewModel.todayDateString
     }
@@ -141,6 +143,18 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                         contentPadding = PaddingValues(horizontal = 10.dp)
                     ) {
                         Text("이름 일괄등록", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    rosterBackups["$selectedGradeLocal-$selectedClassLocal"]?.let { previous ->
+                        Button(
+                            onClick = { pendingNames = previous },
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonCyan.copy(alpha = 0.15f), contentColor = NeonCyan),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.height(34.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        ) {
+                            Text("이전 명단으로", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
 
                     Button(
@@ -321,13 +335,30 @@ fun UniformCheckTab(viewModel: MainViewModel) {
         }
     }
 
+    pendingNames?.let { names ->
+        val diff = viewModel.rosterDiff(selectedGradeLocal, selectedClassLocal, names)
+        AlertDialog(
+            onDismissRequest = { pendingNames = null },
+            title = { Text("$selectedGradeLocal $selectedClassLocal 명단을 바꿀까요?", color = SpaceText, fontWeight = FontWeight.Bold) },
+            text = { Text(diff ?: if (names.all { it.isEmpty() }) "이름을 한 명 이상 적어 주세요." else if (!viewModel.rosterLoaded.value) "명단을 불러오는 중이에요. 잠시 뒤 다시 해 주세요." else "지금 명단과 같아요.", color = SpaceTextSoft, fontSize = 13.sp) },
+            confirmButton = {
+                if (diff != null) TextButton(onClick = {
+                    viewModel.replaceRoster(selectedGradeLocal, selectedClassLocal, names)
+                    pendingNames = null
+                    bulkNamesText = ""
+                }) { Text("바꾸기", color = NeonCyan, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { pendingNames = null }) { Text(if (diff != null) "취소" else "닫기", color = SpaceTextSoft) } }
+        )
+    }
+
     if (showBulkNamesDialog) {
         AlertDialog(
             onDismissRequest = { showBulkNamesDialog = false },
             title = { Text("이름 일괄 등록 (1번부터 순서대로)", color = SpaceText, fontWeight = FontWeight.Bold) },
             text = {
                 Column {
-                    Text("쉼표(,) 혹은 줄바꿈으로 이름을 24개 구분하여 기입하세요.", color = SpaceTextSoft, fontSize = 12.sp)
+                    Text("쉼표(,)나 줄바꿈으로 이름을 나눠 적어 주세요. 이 반의 기존 명단을 바꿔요.", color = SpaceTextSoft, fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(10.dp))
                     OutlinedTextField(
                         value = bulkNamesText,
@@ -341,9 +372,8 @@ fun UniformCheckTab(viewModel: MainViewModel) {
             confirmButton = {
                 TextButton(onClick = {
                     val list = bulkNamesText.split(Regex("[,\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
-                    viewModel.saveRosterNamesBulk(selectedGradeLocal, selectedClassLocal, list)
+                    pendingNames = list
                     showBulkNamesDialog = false
-                    bulkNamesText = ""
                 }) {
                     Text("등록", color = NeonCyan, fontWeight = FontWeight.Bold)
                 }
@@ -362,11 +392,12 @@ fun UniformCheckTab(viewModel: MainViewModel) {
 // -----------------------------------------------------------------
 @Composable
 fun AttendanceCheckTab(viewModel: MainViewModel) {
+    val roster by viewModel.rosterNames.collectAsState()
     val attendances by viewModel.attendances.collectAsState()
     var selectedGradeLocal by remember { mutableStateOf(viewModel.attendSelectedGrade) }
     var selectedClassLocal by remember { mutableStateOf(viewModel.attendSelectedClass) }
 
-    val activeRoster = viewModel.getRosterForClass(selectedGradeLocal, selectedClassLocal)
+    val activeRoster = remember(roster, selectedGradeLocal, selectedClassLocal) { viewModel.getRosterForClass(selectedGradeLocal, selectedClassLocal) }
     val todayClassChecks = attendances.filter {
         it.grade == selectedGradeLocal && it.classNum == selectedClassLocal && it.date == viewModel.todayDateString
     }

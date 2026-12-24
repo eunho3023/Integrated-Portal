@@ -29,11 +29,18 @@ class FirestoreSyncManager(private val dao: AppDao) {
     private var job: Job? = null
     private val _projectAccess = MutableStateFlow<Map<Long, ProjectAccess>>(emptyMap())
     val projectAccess = _projectAccess.asStateFlow()
+    private val _rosterBackups = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    private val _rosterLoaded = MutableStateFlow(false)
+    /** 서버의 명단을 받은 뒤에만 통째로 바꿀 수 있습니다. */
+    val rosterLoaded = _rosterLoaded.asStateFlow()
+    /** "1학년-1반" → 바꾸기 전 명단(1번부터). 폰 DB에는 저장하지 않습니다. */
+    val rosterBackups = _rosterBackups.asStateFlow()
 
     fun startSync(schoolId: String, uid: String, role: String) {
         val previous = job
         job = scope.launch {
             previous?.cancelAndJoin()
+            _rosterLoaded.value = false
             val rank = listOf("student", "leader", "staff", "teacher").indexOf(role)
             fun at(path: String) = Fb.root.child(path).child(schoolId)
             fun <T> sync(query: Query, parse: (DataSnapshot) -> T?, save: suspend (List<T>) -> Unit) = launch {
@@ -58,10 +65,11 @@ class FirestoreSyncManager(private val dao: AppDao) {
             sync(at("wrong_answers").orderByChild("studentUid").equalTo(uid), { s -> s.id()?.let { WrongAnswerEntity(it, schoolId, s.str("studentUid"), s.str("studentName"), s.str("subject"), s.str("problemTitle"), s.str("problemDescription"), s.str("studentAnswer"), s.str("correctAnswer"), s.str("errorReason"), s.str("date"), s.str("aiAnalysis"), s.str("aiSimilarQuestion")) } }) { dao.replaceWrongAnswers(schoolId, it) }
 
             if (rank >= 1) {
-                sync(at("roster_names"), { s -> RosterNameEntity(s.key!!, schoolId, s.str("grade"), s.str("classNum"), s.int("num"), s.str("name")) }) { dao.replaceRosterNames(schoolId, it) }
+                sync(at("roster_names"), { s -> RosterNameEntity(s.key!!, schoolId, s.str("grade"), s.str("classNum"), s.int("num"), s.str("name")) }) { dao.replaceRosterNames(schoolId, it); _rosterLoaded.value = true }
+                sync(at("roster_backups"), { s -> s.key!! to s.str("names").split("\n") }) { _rosterBackups.value = it.toMap() }
                 sync(at("uniform_checks"), { s -> s.id()?.let { UniformCheckEntity(it, schoolId, s.str("grade"), s.str("classNum"), s.str("num"), s.str("name"), s.str("status"), s.str("date")) } }) { dao.replaceUniformChecks(schoolId, it) }
                 sync(at("attendances"), { s -> s.id()?.let { AttendanceEntity(it, schoolId, s.str("grade"), s.str("classNum"), s.str("num"), s.str("name"), s.str("status"), s.str("date")) } }) { dao.replaceAttendances(schoolId, it) }
-            } else { dao.clearRosterNames(schoolId); dao.clearUniformChecks(schoolId); dao.clearAttendances(schoolId) }
+            } else { _rosterBackups.value = emptyMap(); dao.clearRosterNames(schoolId); dao.clearUniformChecks(schoolId); dao.clearAttendances(schoolId) }
 
             if (rank >= 2) sync(at("funds"), { s -> s.id()?.let { FundEntity(it, schoolId, s.str("type"), s.str("title"), s.int("amount"), s.str("memo"), s.str("date")) } }) { dao.replaceFunds(schoolId, it) }
             else dao.clearFunds(schoolId)
@@ -91,7 +99,7 @@ class FirestoreSyncManager(private val dao: AppDao) {
     /** 여러 사람이 쓰는 폰에 앞사람이 받은 학교 자료가 남지 않게 합니다. 서버 자료는 그대로입니다. */
     fun stopAndClear(schoolId: String) {
         val previous = job
-        job = scope.launch { previous?.cancelAndJoin(); _projectAccess.value = emptyMap(); dao.clearSchoolCache(schoolId) }
+        job = scope.launch { previous?.cancelAndJoin(); _projectAccess.value = emptyMap(); _rosterBackups.value = emptyMap(); dao.clearSchoolCache(schoolId) }
     }
 
     private companion object { const val TAG = "RealtimeSync" }
