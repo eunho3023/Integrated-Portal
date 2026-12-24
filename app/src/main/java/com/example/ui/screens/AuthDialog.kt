@@ -273,6 +273,20 @@ fun SchoolManageCard(viewModel: MainViewModel) {
 }
 
 /** 권한이 없는 사람에게 보여 주는 안내 */
+/** 전체 삭제처럼 되돌릴 수 없는 일을 하기 전에 한 번 더 묻습니다. 돌려준 함수를 버튼의 onClick 에 넣습니다. */
+@Composable
+fun askBeforeClear(message: String, work: () -> Unit): () -> Unit {
+    var asking by remember { mutableStateOf(false) }
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("모두 지울까요?", color = SpaceText, fontWeight = FontWeight.Bold) },
+        text = { Text("$message\n지우면 되돌릴 수 없어요.", color = SpaceTextSoft, fontSize = 13.sp) },
+        confirmButton = { TextButton(onClick = { asking = false; work() }) { Text("모두 지우기", color = NeonRed, fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text("취소", color = SpaceTextSoft) } }
+    )
+    return { asking = true }
+}
+
 @Composable
 fun NoPermissionCard(title: String, who: String, accent: Color) = GlassmorphicCard(accentColor = accent) {
     Text("🔒 $title", color = accent, fontWeight = FontWeight.Bold, fontSize = 14.sp)

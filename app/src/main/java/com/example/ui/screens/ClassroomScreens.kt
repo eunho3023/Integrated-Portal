@@ -126,7 +126,7 @@ fun CleanTab(viewModel: MainViewModel) {
                                 placeholder = { Text("당번 입력") },
                                 colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedTextColor = SpaceText, unfocusedTextColor = SpaceTextSoft),
                                 textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                modifier = Modifier.height(44.dp).fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
 
@@ -902,7 +902,7 @@ fun LostTab(viewModel: MainViewModel) {
             ) {
                 Text("🔧 분실물 관리", color = NeonAmber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Button(
-                    onClick = { viewModel.clearLostData() },
+                    onClick = askBeforeClear("우리 학교의 분실물 기록과 사진을 모두 지워요.") { viewModel.clearLostData() },
                     colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed)
                 ) {
                     Text("대장 전체초기화")

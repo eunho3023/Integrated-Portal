@@ -225,7 +225,7 @@ fun SuggestScreen(
 
                     // Clear
                     Button(
-                        onClick = { viewModel.clearSuggestions() },
+                        onClick = askBeforeClear("우리 학교의 건의를 답변까지 모두 지워요.") { viewModel.clearSuggestions() },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f).height(38.dp)
