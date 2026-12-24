@@ -9,6 +9,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -25,6 +27,8 @@ import kotlinx.coroutines.launch
 class FirestoreSyncManager(private val dao: AppDao) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
+    private val _projectAccess = MutableStateFlow<Map<Long, ProjectAccess>>(emptyMap())
+    val projectAccess = _projectAccess.asStateFlow()
 
     fun startSync(schoolId: String, uid: String, role: String) {
         val previous = job
@@ -44,6 +48,10 @@ class FirestoreSyncManager(private val dao: AppDao) {
             sync(at("votes"), { s -> s.toVote(schoolId) }) { dao.replaceVotes(schoolId, it) }
             sync(at("questions"), { s -> s.toQuestion(schoolId) }) { dao.replacePublicQuestions(schoolId, it) }
             sync(at("project_groups"), { s -> s.id()?.let { ProjectGroupEntity(it, schoolId, s.str("title"), s.str("subject"), s.str("dueDate"), s.str("membersData"), s.str("status", "진행중"), s.str("createdAt")) } }) { dao.replaceProjectGroups(schoolId, it) }
+            sync(at("project_groups"), { s -> s.id()?.let { id ->
+                fun names(key: String) = s.child(key).children.associate { it.key!! to (it.value as? String).orEmpty() }
+                id to ProjectAccess(s.str("ownerUid"), names("memberUids"), names("joinRequests"))
+            } }) { _projectAccess.value = it.toMap() }
             sync(at("project_tasks"), { s -> s.id()?.let { ProjectTaskEntity(it, s.long("projectId"), schoolId, s.str("taskName"), s.str("assigneeName"), s.str("roleCategory"), s.str("dueDate"), s.str("status", "대기"), s.int("contributionWeight", 3)) } }) { dao.replaceProjectTasks(schoolId, it) }
             sync(at("project_resources"), { s -> s.id()?.let { ProjectResourceEntity(it, s.long("projectId"), schoolId, s.str("uploaderName"), s.str("title"), s.str("linkOrContent"), s.str("resourceType"), s.str("date")) } }) { dao.replaceProjectResources(schoolId, it) }
             sync(at("project_evaluations"), { s -> s.id()?.let { ProjectEvaluationEntity(it, s.long("projectId"), schoolId, s.str("evaluatorName"), s.str("targetMemberName"), s.int("responsibilityScore", 5), s.int("qualityScore", 5), s.int("collaborationScore", 5), s.str("comment"), s.str("date")) } }) { dao.replaceProjectEvaluations(schoolId, it) }
@@ -83,11 +91,14 @@ class FirestoreSyncManager(private val dao: AppDao) {
     /** 여러 사람이 쓰는 폰에 앞사람이 받은 학교 자료가 남지 않게 합니다. 서버 자료는 그대로입니다. */
     fun stopAndClear(schoolId: String) {
         val previous = job
-        job = scope.launch { previous?.cancelAndJoin(); dao.clearSchoolCache(schoolId) }
+        job = scope.launch { previous?.cancelAndJoin(); _projectAccess.value = emptyMap(); dao.clearSchoolCache(schoolId) }
     }
 
     private companion object { const val TAG = "RealtimeSync" }
 }
+
+/** 모둠 자료를 고칠 수 있는 사람. 폰 DB에는 저장하지 않습니다. */
+data class ProjectAccess(val ownerUid: String, val members: Map<String, String>, val requests: Map<String, String>)
 
 private fun DataSnapshot.id(): Long? = key?.toLongOrNull()
 
@@ -98,7 +109,9 @@ private fun DataSnapshot.toSuggestion(schoolId: String): SuggestionEntity? =
 private fun DataSnapshot.toVote(schoolId: String): VoteEntity? = id()?.let { id ->
     val options = str("optionsData").split("\n").filter { it.isNotEmpty() }
         .mapIndexed { i, o -> "${o.substringBefore("::")}::${child("tally").int("o$i")}" }.joinToString("\n")
-    VoteEntity(id, schoolId, str("question"), str("grade"), str("classNum"), str("status"), str("date"), options, child("voters").children.mapNotNull { it.key }.joinToString(","))
+    // 학교 전체 투표는 학년·반을 비워 둡니다.
+    val forClass = str("scope") == "class"
+    VoteEntity(id, schoolId, str("question"), if (forClass) str("grade") else "", if (forClass) str("classNum") else "", str("status"), str("date"), options, child("voters").children.mapNotNull { it.key }.joinToString(","))
 }
 
 private fun DataSnapshot.toQuestion(schoolId: String): QuestionEntity? = id()?.let { id ->

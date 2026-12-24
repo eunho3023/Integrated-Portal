@@ -23,7 +23,7 @@ export function authPage() {
       join: () => card('회원가입', empty('비밀번호는 8자 이상으로 정해 주세요. 학교는 다음 화면에서 선택해요.'),
         form([email, pw], '가입하기', (d) => createUserWithEmailAndPassword(auth, d.email, d.password), { keep: true }),
         h('div', { cls: 'row' }, btn('로그인으로 돌아가기', () => show('login'), { cls: 'small' }))),
-      reset: () => card('비밀번호 재설정', form([email], '재설정 메일 받기', (d) => sendPasswordResetEmail(auth, d.email), { done: '가입된 이메일이면 재설정 메일이 도착해요.' }),
+      reset: () => card('비밀번호 재설정', h('p', { cls: 'muted' }, '예전에 아이디로 가입한 계정은 메일이 없어서 여기서 재설정할 수 없어요. 스쿨노트 관리자에게 문의해 주세요.'), form([email], '재설정 메일 받기', (d) => sendPasswordResetEmail(auth, d.email), { done: '가입된 이메일이면 재설정 메일이 도착해요.' }),
         h('div', { cls: 'row' }, btn('로그인으로 돌아가기', () => show('login'), { cls: 'small' }))),
     };
     box.replaceChildren(h('h1', {}, '스쿨노트'), views[mode]());

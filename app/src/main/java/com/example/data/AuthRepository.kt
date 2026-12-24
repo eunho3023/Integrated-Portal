@@ -61,7 +61,7 @@ class AuthRepository {
     }
 
     suspend fun sendPasswordReset(email: String) {
-        if ('@' !in email) throw UserMessageException("아이디로 가입한 계정은 메일이 없어 재설정할 수 없어요.")
+        if ('@' !in email) throw UserMessageException("아이디로 가입한 계정은 메일이 없어 재설정할 수 없어요. 스쿨노트 관리자에게 문의해 주세요.")
         auth.sendPasswordResetEmail(email).awaitTask()
     }
 
