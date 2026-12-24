@@ -17,14 +17,16 @@ android {
     applicationId = "com.aistudio.integratedmanager.pwkqla"
     minSdk = 24
     targetSdk = 36
-    versionCode = 202
-    versionName = "2.0.2"
+    versionCode = 210
+    versionName = "2.1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     // -PfirebaseEmulator=true 로 빌드하면 실제 서버 대신 내 컴퓨터의 에뮬레이터에 연결합니다. 배포용에는 쓰지 마세요.
     val firebaseEmulator = providers.gradleProperty("firebaseEmulator").orNull == "true"
     buildConfigField("boolean", "FIREBASE_EMULATOR", "$firebaseEmulator")
+    // 새 버전 안내 파일. 연습용 앱은 업데이트하지 않습니다.
+    buildConfigField("String", "APP_UPDATE_URL", if (firebaseEmulator) "\"\"" else "\"https://github.com/eunho3023/Integrated-Portal/releases/download/app-latest/app.json\"")
     manifestPlaceholders["usesCleartextTraffic"] = "$firebaseEmulator"
   }
 
