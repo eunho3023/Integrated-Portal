@@ -3,13 +3,22 @@ import { auth, at, get, set, state } from './db.js';
 import { h, form, field, card, btn, run, empty } from './ui.js';
 import { findSchools } from './neis.js';
 
+// 예전 버전에서 아이디로 가입한 회원은 아이디와 비밀번호를 그대로 씁니다. 앱의 AuthRepository.kt 와 같아야 합니다.
+const signIn = ({ email, password }) => {
+  if (email.includes('@')) return signInWithEmailAndPassword(auth, email, password);
+  const id = email.toLowerCase();
+  const local = /^[a-z0-9_-]+$/.test(id) ? id : `u-${[...new TextEncoder().encode(id)].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+  return signInWithEmailAndPassword(auth, `${local}@ip-users.example.com`, `ip:${password.trim()}`);
+};
+
 export function authPage() {
   const box = h('div', { cls: 'auth stack' });
   const show = (mode) => {
-    const email = field('이메일', 'email', { type: 'email', autocomplete: 'email', wide: true });
+    const email = mode === 'login' ? field('이메일 (예전 회원은 아이디)', 'email', { autocomplete: 'username', autocapitalize: 'none', wide: true })
+      : field('이메일', 'email', { type: 'email', autocomplete: 'email', wide: true });
     const pw = field('비밀번호', 'password', { type: 'password', wide: true, minlength: mode === 'join' ? 8 : null, autocomplete: mode === 'join' ? 'new-password' : 'current-password' });
     const views = {
-      login: () => card('로그인', form([email, pw], '로그인', (d) => signInWithEmailAndPassword(auth, d.email, d.password), { keep: true }),
+      login: () => card('로그인', form([email, pw], '로그인', signIn, { keep: true }),
         h('div', { cls: 'row' }, btn('회원가입', () => show('join'), { cls: 'small' }), btn('비밀번호 재설정', () => show('reset'), { cls: 'small' }))),
       join: () => card('회원가입', empty('비밀번호는 8자 이상으로 정해 주세요. 학교는 다음 화면에서 선택해요.'),
         form([email, pw], '가입하기', (d) => createUserWithEmailAndPassword(auth, d.email, d.password), { keep: true }),

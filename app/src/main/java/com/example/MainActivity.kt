@@ -1466,7 +1466,7 @@ fun EditProfileModalDialog(
                     value = currentUser.username,
                     onValueChange = {},
                     enabled = false,
-                    label = { Text("이메일 (변경 불가)", fontSize = 11.5.sp) },
+                    label = { Text("로그인 계정 (변경 불가)", fontSize = 11.5.sp) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = TextFieldDefaults.colors(
                         disabledContainerColor = Color.White.copy(alpha = 0.03f),

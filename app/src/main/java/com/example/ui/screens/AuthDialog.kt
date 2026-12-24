@@ -91,7 +91,7 @@ private fun SignInDialog(viewModel: MainViewModel, onDismiss: () -> Unit) {
 
     Panel(when (mode) { "signup" -> "🔐 회원가입"; "reset" -> "🔐 비밀번호 재설정"; else -> "🔐 로그인" }, NeonCyan, onDismiss) {
         Text("웹과 앱에서 같은 계정을 씁니다.", color = SpaceTextSoft, fontSize = 12.sp)
-        Field(email, "이메일", type = KeyboardType.Email) { email = it }
+        Field(email, if (mode == "login") "이메일 (예전 회원은 아이디)" else "이메일", type = KeyboardType.Email) { email = it }
         if (mode != "reset") Field(password, if (mode == "signup") "비밀번호 (8자 이상)" else "비밀번호", type = KeyboardType.Password) { password = it }
         if (mode == "signup") Field(again, "비밀번호 확인", type = KeyboardType.Password) { again = it }
         if (mode != "reset") Row(
