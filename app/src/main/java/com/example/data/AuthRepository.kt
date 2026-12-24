@@ -38,7 +38,7 @@ class AuthRepository {
 
     /** 소속 학교를 아직 정하지 않았으면 null */
     fun profileFlow(user: FirebaseUser): Flow<UserEntity?> = values(root.child("users").child(user.uid)).map { s ->
-        if (s.exists()) s.toUser().copy(username = user.email.orEmpty()) else null
+        if (s.exists()) s.toUser().copy(username = user.email.orEmpty().removeSuffix(OLD_ID_DOMAIN)) else null
     }
 
     fun schoolFlow(schoolId: String): Flow<SchoolInfo?> = values(root.child("schools").child(schoolId)).map { s ->
@@ -47,14 +47,23 @@ class AuthRepository {
         )
     }
 
-    suspend fun signIn(email: String, password: String) { auth.signInWithEmailAndPassword(email, password).awaitTask() }
+    /** 예전 버전에서 아이디로 가입한 회원은 아이디와 비밀번호를 그대로 씁니다. web/js/auth.js 와 같아야 합니다. */
+    suspend fun signIn(emailOrId: String, password: String) {
+        if ('@' in emailOrId) { auth.signInWithEmailAndPassword(emailOrId, password).awaitTask(); return }
+        val id = emailOrId.lowercase()
+        val local = if (Regex("[a-z0-9_-]+").matches(id)) id else "u-" + id.toByteArray().joinToString("") { "%02x".format(it) }
+        auth.signInWithEmailAndPassword(local + OLD_ID_DOMAIN, oldPassword(password)).awaitTask()
+    }
 
     suspend fun signUp(email: String, password: String) {
         if (password.length < 8) throw UserMessageException("비밀번호는 8자 이상으로 정해 주세요.")
         auth.createUserWithEmailAndPassword(email, password).awaitTask()
     }
 
-    suspend fun sendPasswordReset(email: String) { auth.sendPasswordResetEmail(email).awaitTask() }
+    suspend fun sendPasswordReset(email: String) {
+        if ('@' !in email) throw UserMessageException("아이디로 가입한 계정은 메일이 없어 재설정할 수 없어요.")
+        auth.sendPasswordResetEmail(email).awaitTask()
+    }
 
     fun signOut() = auth.signOut()
 
@@ -110,7 +119,7 @@ class AuthRepository {
     /** 되돌릴 수 없으므로 비밀번호를 다시 확인한 뒤에만 지웁니다. */
     suspend fun deleteAccount(password: String) {
         val user = auth.currentUser ?: throw UserMessageException("먼저 로그인해 주세요.")
-        user.reauthenticate(EmailAuthProvider.getCredential(user.email.orEmpty(), password)).awaitTask()
+        user.reauthenticate(EmailAuthProvider.getCredential(user.email.orEmpty(), if (user.email.orEmpty().endsWith(OLD_ID_DOMAIN)) oldPassword(password) else password)).awaitTask()
         root.child("users").child(user.uid).removeValue().awaitTask()
         user.delete().awaitTask()
     }
@@ -128,6 +137,9 @@ class AuthRepository {
         ?: throw UserMessageException("학년, 반, 번호를 숫자로 적어 주세요.")).toString()
 
     companion object {
+        private const val OLD_ID_DOMAIN = "@ip-users.example.com"
+        private fun oldPassword(password: String) = "ip:" + password.trim()
+
         fun message(e: Throwable): String = when (e) {
             is UserMessageException -> e.message.orEmpty()
             is FirebaseNetworkException -> "인터넷 연결을 확인해 주세요."
@@ -138,7 +150,7 @@ class AuthRepository {
                 "ERROR_WEAK_PASSWORD" -> "비밀번호를 더 길게 정해 주세요."
                 "ERROR_OPERATION_NOT_ALLOWED" -> "Firebase 콘솔에서 이메일/비밀번호 로그인을 먼저 켜야 해요."
                 "ERROR_USER_DISABLED" -> "사용이 중지된 계정이에요."
-                else -> "이메일 또는 비밀번호가 맞지 않아요."
+                else -> "이메일(아이디) 또는 비밀번호가 맞지 않아요."
             }
             is DatabaseException -> "권한이 없거나 서버에 저장하지 못했어요."
             else -> "처리하지 못했어요. 잠시 뒤 다시 해 주세요."
