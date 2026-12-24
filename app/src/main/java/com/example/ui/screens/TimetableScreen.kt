@@ -47,12 +47,6 @@ fun TimetableScreen(viewModel: MainViewModel) {
         timetables.associateBy { "${it.dayOfWeek}-${it.period}" }
     }
 
-    LaunchedEffect(timetables) {
-        if (timetables.isEmpty() && user != null) {
-            viewModel.seedDefaultTimetableForClass()
-        }
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()

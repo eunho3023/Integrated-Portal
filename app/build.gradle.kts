@@ -21,6 +21,11 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // -PfirebaseEmulator=true 로 빌드하면 실제 서버 대신 내 컴퓨터의 에뮬레이터에 연결합니다. 배포용에는 쓰지 마세요.
+    val firebaseEmulator = providers.gradleProperty("firebaseEmulator").orNull == "true"
+    buildConfigField("boolean", "FIREBASE_EMULATOR", "$firebaseEmulator")
+    manifestPlaceholders["usesCleartextTraffic"] = "$firebaseEmulator"
   }
 
   signingConfigs {
@@ -105,7 +110,7 @@ dependencies {
   // Firebase Auth with Google Sign-In requires all of the following to be uncommented together.
   // If you are using Firebase Auth with other providers (e.g. Email/Password), you may only need
   // firebase-auth.
-  // implementation(libs.firebase.auth)
+  implementation(libs.firebase.auth)
   // implementation(libs.androidx.credentials)
   // implementation(libs.androidx.credentials.play.services)
   // implementation(libs.googleid)

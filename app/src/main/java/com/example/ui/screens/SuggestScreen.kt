@@ -38,19 +38,13 @@ fun SuggestScreen(
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
     var sType by remember { mutableStateOf("🌐 온라인") }
-    var sStudentId by remember { mutableStateOf("") }
     var sContent by remember { mutableStateOf("") }
 
-    // Viewing unlock passcode states
-    var myStudentIdSearch by remember { mutableStateOf("") }
-    var adminPasswordText by remember { mutableStateOf("") }
 
     // Dialog state
     var showCommentDialog by remember { mutableStateOf<SuggestionEntity?>(null) }
     var commentText by remember { mutableStateOf("") }
 
-    var showEditDialog by remember { mutableStateOf<SuggestionEntity?>(null) }
-    var editContentText by remember { mutableStateOf("") }
 
     var showDeleteDialog by remember { mutableStateOf<SuggestionEntity?>(null) }
 
@@ -151,21 +145,6 @@ fun SuggestScreen(
                     }
                 }
 
-                // Student ID Input for safety key
-                OutlinedTextField(
-                    value = sStudentId,
-                    onValueChange = { if (it.length <= 5 && it.all { c -> c.isDigit() }) sStudentId = it },
-                    placeholder = { Text("예: 10513") },
-                    label = { Text("학번 (확인키)", fontSize = 11.sp) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        focusedTextColor = SpaceText,
-                        unfocusedTextColor = SpaceText
-                    ),
-                    modifier = Modifier.weight(1.2f)
-                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -188,11 +167,11 @@ fun SuggestScreen(
 
             Button(
                 onClick = {
-                    if (sStudentId.isEmpty() || sContent.isEmpty()) {
-                        viewModel.showToast("⚠️ 학번과 내용을 적어주세요.")
+                    if (sContent.isBlank()) {
+                        viewModel.showToast("⚠️ 내용을 적어주세요.")
                         return@Button
                     }
-                    viewModel.addSuggestion(sType, sStudentId, sContent)
+                    viewModel.addSuggestion(sType.substringAfter(" "), sContent.trim())
                     sContent = ""
                     keyboardController?.hide()
                     focusManager.clearFocus()
@@ -207,114 +186,13 @@ fun SuggestScreen(
             }
         }
 
-        // 3. Locking, Viewing & Mode Toggle Panel
-        GlassmorphicCard(accentColor = BorderGlow) {
-            Text(
-                text = "🔍 건의내역 조회 및 열람",
-                color = NeonCyan,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(bottom = 10.dp)
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Bottom
-            ) {
-                // View Mine
-                Column(modifier = Modifier.weight(1.2f)) {
-                    Text("내 건의 조회 (학번 입력)", color = SpaceTextSoft, fontSize = 11.sp)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedTextField(
-                        value = myStudentIdSearch,
-                        onValueChange = { if (it.all { c -> c.isDigit() }) myStudentIdSearch = it },
-                        placeholder = { Text("학번 입력") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = PanelSolid,
-                            unfocusedContainerColor = PanelSolid,
-                            focusedTextColor = SpaceText,
-                            unfocusedTextColor = SpaceText
-                        )
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        if (myStudentIdSearch.isEmpty()) {
-                            viewModel.showToast("학번을 입력해 주세요.")
-                            return@Button
-                        }
-                        viewModel.suggestViewMode = "mine"
-                        viewModel.suggestStudentIdSearch = myStudentIdSearch
-                        keyboardController?.hide()
-                        focusManager.clearFocus()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonMagenta.copy(alpha = 0.15f), contentColor = NeonMagenta),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(56.dp)
-                ) {
-                    Text("조회", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-            }
-
-            val isStudent = viewModel.currentUser?.role == "student"
-
-            if (!isStudent) {
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("🔓 전체 건의 열람 (교사/임원 전용)", color = SpaceTextSoft, fontSize = 11.sp)
-                        Text("비밀번호 입력 없이 전체 건의 목록을 바로 열람합니다.", color = SpaceTextSoft.copy(alpha = 0.7f), fontSize = 10.sp)
-                    }
-
-                    Button(
-                        onClick = {
-                            viewModel.suggestViewMode = "admin"
-                            viewModel.showToast("🔓 전체 건의 목록이 열람되었습니다.")
-                            keyboardController?.hide()
-                            focusManager.clearFocus()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonAmber.copy(alpha = 0.15f), contentColor = NeonAmber),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.height(42.dp)
-                    ) {
-                        Text("전체 열람", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                }
-            }
-
-            if (viewModel.suggestViewMode != "none") {
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val statusText = if (viewModel.suggestViewMode == "admin") "전체 교사 열람 모드" else "내 건의 단독 조회 (${viewModel.suggestStudentIdSearch})"
-                    Text("👁️ 활성 상태: $statusText", color = NeonGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-
-                    TextButton(
-                        onClick = {
-                            viewModel.suggestViewMode = "none"
-                            myStudentIdSearch = ""
-                            viewModel.suggestStudentIdSearch = ""
-                        }
-                    ) {
-                        Text("🙈 목록 닫기/숨기기", color = NeonRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-                }
-            }
-        }
+        Text(
+            if (viewModel.isTeacher()) "📬 전체 건의" else "📬 내가 보낸 건의 (나와 교사만 볼 수 있고, 교사에게도 이름은 보이지 않습니다)",
+            color = NeonCyan, fontWeight = FontWeight.Bold, fontSize = 13.sp
+        )
 
         // 4. Exporters & Data Erasers for Admin view
-        if (viewModel.suggestViewMode == "admin" && viewModel.currentUser?.role != "student") {
+        if (viewModel.isTeacher()) {
             GlassmorphicCard(accentColor = NeonAmber) {
                 Text("🔐 관리자 전용 제어", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
                 Row(
@@ -359,30 +237,8 @@ fun SuggestScreen(
         }
 
         // 5. Display Suggestions Log Table
-        if (viewModel.suggestViewMode == "none") {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(PanelSolid)
-                    .border(1.dp, BorderGlow.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "🔒 개인정보 보호와 완전 익명을 위해\n학번 또는 교사 비밀번호를 기입해야 내역이 조회됩니다.",
-                    color = SpaceTextSoft,
-                    textAlign = TextAlign.Center,
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp
-                )
-            }
-        } else {
-            val visibleSuggestions = if (viewModel.suggestViewMode == "admin" && viewModel.currentUser?.role != "student") {
-                suggestions
-            } else {
-                suggestions.filter { it.studentId == viewModel.suggestStudentIdSearch }
-            }
+        run {
+            val visibleSuggestions = suggestions
 
             if (visibleSuggestions.isEmpty()) {
                 Box(
@@ -439,15 +295,6 @@ fun SuggestScreen(
                                                 .background(Color.White.copy(alpha = 0.08f))
                                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
-                                        if (viewModel.suggestViewMode == "admin") {
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "학번: ${suggest.studentId}",
-                                                color = SpaceTextSoft,
-                                                fontSize = 11.sp,
-                                                fontFamily = FontFamily.Monospace
-                                            )
-                                        }
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(suggest.content, color = SpaceText, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
@@ -502,20 +349,7 @@ fun SuggestScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Button(
-                                        onClick = {
-                                            showEditDialog = suggest
-                                            editContentText = suggest.content
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = NeonCyan.copy(alpha = 0.12f), contentColor = NeonCyan),
-                                        shape = RoundedCornerShape(4.dp),
-                                        modifier = Modifier.height(26.dp),
-                                        contentPadding = PaddingValues(horizontal = 8.dp)
-                                    ) {
-                                        Text("✏️ 수정", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                    }
-
-                                    Button(
+                                    if (viewModel.isTeacher()) Button(
                                         onClick = {
                                             showDeleteDialog = suggest
                                         },
@@ -529,7 +363,7 @@ fun SuggestScreen(
                                 }
 
                                 // Admin Actions
-                                if (viewModel.suggestViewMode == "admin") {
+                                if (viewModel.isTeacher()) {
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -615,46 +449,6 @@ fun SuggestScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCommentDialog = null; commentText = "" }) {
-                    Text("취소", color = SpaceTextSoft)
-                }
-            }
-        )
-    }
-
-    // -------------------------------------------------------------
-    // EDIT DIALOG
-    // -------------------------------------------------------------
-    showEditDialog?.let { activeSuggest ->
-        AlertDialog(
-            onDismissRequest = { showEditDialog = null },
-            title = { Text("✏️ 건의 내용 수정", color = SpaceText, fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    Text("수정할 건의 내용을 입력하세요.", color = SpaceTextSoft, fontSize = 12.sp)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = editContentText,
-                        onValueChange = { editContentText = it },
-                        placeholder = { Text("수정할 내용...") },
-                        colors = TextFieldDefaults.colors(focusedContainerColor = PanelSolid, unfocusedContainerColor = PanelSolid, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText),
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 3
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (editContentText.isNotBlank()) {
-                        viewModel.editSuggestionContent(activeSuggest, editContentText.trim())
-                        showEditDialog = null
-                        editContentText = ""
-                    }
-                }) {
-                    Text("수정 완료", color = NeonCyan, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEditDialog = null; editContentText = "" }) {
                     Text("취소", color = SpaceTextSoft)
                 }
             }

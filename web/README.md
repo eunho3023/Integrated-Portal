@@ -1,0 +1,55 @@
+# 통합 관리 시스템 웹
+
+빌드 과정이 없는 정적 웹입니다. 앱과 같은 Firebase 프로젝트(`integrated-portal-ea306`)와 같은 데이터 경로를 씁니다.
+
+## 처음 한 번 설정
+
+1. [Firebase 콘솔](https://console.firebase.google.com/project/integrated-portal-ea306/authentication/providers)의 Authentication → Sign-in method 에서 **이메일/비밀번호**를 켭니다.
+2. 저장소 폴더에서 배포합니다. `database` 배포는 **지금 콘솔에 있는 접근 규칙을 바꿉니다.** 필요하면 콘솔의 규칙을 먼저 복사해 두세요.
+
+```
+npx firebase-tools login
+npx firebase-tools deploy --only database,hosting --project integrated-portal-ea306
+```
+
+주소는 `https://integrated-portal-ea306.web.app` 입니다.
+
+3. 교사가 먼저 가입해 학교를 만들고, 홈에 나오는 초대 코드를 학생에게 알려 줍니다. 역할은 구성원 메뉴에서 바꿉니다.
+
+## 권한
+
+| 역할 | 할 수 있는 일 |
+|---|---|
+| 학생 | 시간표·급식·대여 현황 보기, 질문, 프로젝트, 투표, 건의, 청소 완료 표시, 분실물 등록 |
+| 반장·실장 | + 대여·물품·시간표·청소 구역·투표 관리, 출결·교복 점검 |
+| 학생회 | + 학급비 |
+| 교사 | + 상벌점, 건의 처리, 구성원 관리 |
+
+화면을 숨기는 것과 별개로 `database.rules.json` 이 서버에서 막습니다.
+건의 작성자는 교사 화면에 나오지 않지만, Firebase 콘솔 관리자는 `suggestion_authors` 에서 볼 수 있습니다.
+
+## 안드로이드 앱과의 관계
+
+앱도 같은 Firebase 계정과 접근 규칙을 쓰므로 자료가 웹과 공유됩니다. 로그인을 바꾸기 전(v1.7.1 이하)의 앱 계정은 폰에만 있던 것이라 이어지지 않습니다. 앱이나 웹에서 이메일로 새로 가입하세요.
+
+앱을 실제 서버 대신 아래 에뮬레이터에 연결해 시험하려면 가상 기기용으로 이렇게 빌드합니다. 배포용에는 쓰지 마세요.
+
+```
+gradlew :app:assembleDebug -PfirebaseEmulator=true
+adb reverse tcp:9000 tcp:9000
+```
+
+두 번째 줄이 없으면 앱이 재접속할 때 오프라인으로 남습니다. 에뮬레이터가 재접속 주소로 `127.0.0.1` 을 알려 주기 때문입니다.
+
+## 내 컴퓨터에서 테스트
+
+자바 17 이상이 필요합니다. 실제 데이터를 건드리지 않습니다.
+
+```
+cd tests
+npm install
+npm test
+npx firebase emulators:start --config ../firebase.json --project demo-portal
+```
+
+그다음 `http://localhost:5055/?emu=1` 을 엽니다.

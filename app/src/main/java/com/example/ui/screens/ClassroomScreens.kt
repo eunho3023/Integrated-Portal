@@ -218,7 +218,6 @@ fun FundTab(viewModel: MainViewModel) {
     val funds by viewModel.funds.collectAsState()
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    var pwText by remember { mutableStateOf("") }
 
     var fType by remember { mutableStateOf("수입") }
     var fTitle by remember { mutableStateOf("") }
@@ -230,37 +229,8 @@ fun FundTab(viewModel: MainViewModel) {
     val balance = incomeTotal - expenseTotal
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // Unlock Panel (학생 계정에게는 안 뜨게 처리, 비밀번호 없이 해제)
-        val isStudent = viewModel.currentUser?.role == "student"
         if (!viewModel.fundUnlocked) {
-            if (!isStudent) {
-                GlassmorphicCard(accentColor = NeonCyan) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("💰 학생회 및 교사 전용 학급비 장부", color = NeonCyan, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text("비밀번호 입력 없이 장부를 열람 및 관리합니다.", color = SpaceTextSoft, fontSize = 12.sp)
-                        }
-                        Button(
-                            onClick = {
-                                viewModel.fundUnlocked = true
-                                viewModel.showToast("🔓 학급비 장부 권한이 활성화되었습니다.")
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text("열기", fontWeight = FontWeight.Bold, color = Color.Black)
-                        }
-                    }
-                }
-            } else {
-                GlassmorphicCard(accentColor = NeonCyan) {
-                    Text("🔒 학급비 장부는 학생회 및 교사 전용 메뉴입니다.", color = SpaceTextSoft, fontSize = 12.5.sp)
-                }
-            }
+            NoPermissionCard("학급비 장부", "학생회", NeonCyan)
         } else {
             // Dashboard Summary
             Row(
@@ -321,9 +291,6 @@ fun FundTab(viewModel: MainViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("💰 학급 자금 변동 내역 등록", color = NeonCyan, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    IconButton(onClick = { viewModel.fundUnlocked = false }) {
-                        Icon(Icons.Default.LockOpen, contentDescription = null, tint = NeonCyan)
-                    }
                 }
 
                 Row(
@@ -485,7 +452,6 @@ fun VoteTab(viewModel: MainViewModel) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var voteQuestion by remember { mutableStateOf("") }
     var voteOptionsText by remember { mutableStateOf("") }
-    var voteAccessCode by remember { mutableStateOf("") }
 
     val filteredVotes = votes.filter {
         it.grade == selectedGradeLocal && it.classNum == selectedClassLocal
@@ -588,14 +554,11 @@ fun VoteTab(viewModel: MainViewModel) {
                                 )
                             }
 
-                            if (!isClosed) {
+                            if (!isClosed && !viewModel.hasVoted(vote)) {
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Button(
                                     onClick = {
-                                        val studentId = sPromptStudentIdForVote(context = viewModel.getApplication())
-                                        if (studentId.isNotEmpty()) {
-                                            viewModel.castVote(vote, optIdx, studentId)
-                                        }
+                                        viewModel.castVote(vote, optIdx)
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.08f), contentColor = SpaceText),
                                     shape = RoundedCornerShape(4.dp),
@@ -608,16 +571,11 @@ fun VoteTab(viewModel: MainViewModel) {
                         }
                     }
 
-                    if (!isClosed) {
+                    if (!isClosed && viewModel.isLeaderUp()) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = {
-                                val inputPw = sPromptPasscode(viewModel.getApplication(), "투표를 마감하시겠습니까? 권한 비밀번호(실장/학생회/교사)를 기입하세요.")
-                                if (inputPw == viewModel.STAFF_PASSWORD || inputPw == viewModel.ADMIN_PASSWORD || inputPw == viewModel.CLASS_LEADER_PASSWORD) {
-                                    viewModel.closeVote(vote)
-                                } else if (inputPw.isNotEmpty()) {
-                                    viewModel.showToast("❌ 비밀번호 불일치.")
-                                }
+                                viewModel.closeVote(vote)
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.12f), contentColor = NeonRed),
                             modifier = Modifier.fillMaxWidth().height(36.dp),
@@ -637,13 +595,7 @@ fun VoteTab(viewModel: MainViewModel) {
             title = { Text("🗳️ 새 투표 개설", color = SpaceText, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("개설 비밀번호와 문항, 쉼표로 나열한 선택지를 입력하세요.", color = SpaceTextSoft, fontSize = 12.sp)
-                    OutlinedTextField(
-                        value = voteAccessCode,
-                        onValueChange = { voteAccessCode = it },
-                        placeholder = { Text("비밀번호 (실장 5678, 학생회 0000 등)") },
-                        colors = TextFieldDefaults.colors(focusedContainerColor = PanelSolid, unfocusedContainerColor = PanelSolid, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText)
-                    )
+                    Text("문항과 쉼표로 나열한 선택지(2~6개)를 입력하세요.", color = SpaceTextSoft, fontSize = 12.sp)
                     OutlinedTextField(
                         value = voteQuestion,
                         onValueChange = { voteQuestion = it },
@@ -662,20 +614,15 @@ fun VoteTab(viewModel: MainViewModel) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (voteAccessCode != viewModel.STAFF_PASSWORD && voteAccessCode != viewModel.ADMIN_PASSWORD && voteAccessCode != viewModel.CLASS_LEADER_PASSWORD) {
-                        viewModel.showToast("❌ 개설 권한 비밀번호 오류.")
-                        return@TextButton
-                    }
                     val opts = voteOptionsText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                    if (voteQuestion.isEmpty() || opts.size < 2) {
-                        viewModel.showToast("⚠️ 안건 및 선택지 2개 이상 기입요망.")
+                    if (voteQuestion.isEmpty() || opts.size !in 2..6) {
+                        viewModel.showToast("⚠️ 안건과 선택지 2~6개를 적어 주세요.")
                         return@TextButton
                     }
                     viewModel.addVote(voteQuestion, selectedGradeLocal, selectedClassLocal, opts)
                     showCreateDialog = false
                     voteQuestion = ""
                     voteOptionsText = ""
-                    voteAccessCode = ""
                     keyboardController?.hide()
                     focusManager.clearFocus()
                 }) {
@@ -835,6 +782,7 @@ fun SeatTab(viewModel: MainViewModel) {
 // -----------------------------------------------------------------
 @Composable
 fun LostTab(viewModel: MainViewModel) {
+    var claiming by remember { mutableStateOf<com.example.data.LostItemEntity?>(null) }
     val lostItems by viewModel.lostItems.collectAsState()
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -843,7 +791,6 @@ fun LostTab(viewModel: MainViewModel) {
     var lName by remember { mutableStateOf("") }
     var lLoc by remember { mutableStateOf("") }
     var lDate by remember { mutableStateOf(viewModel.todayDateString) }
-    var pwText by remember { mutableStateOf("") }
 
     val calendar = java.util.Calendar.getInstance()
     val datePickerDialog = remember(context) {
@@ -940,45 +887,18 @@ fun LostTab(viewModel: MainViewModel) {
             }
         }
 
-        // Admin lock (학생 계정 안 보이게 처리, 비밀번호 없이 해제)
-        val isStudent = viewModel.currentUser?.role == "student"
-        if (!isStudent) {
-            if (!viewModel.lostAdminUnlocked) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            viewModel.lostAdminUnlocked = true
-                            viewModel.showToast("🔓 분실물 관리 모드가 활성화되었습니다.")
-                        }
-                        .border(1.dp, NeonAmber.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                        .background(NeonAmber.copy(alpha = 0.05f))
-                        .padding(12.dp),
-                    contentAlignment = Alignment.Center
+        if (viewModel.lostAdminUnlocked) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("🔧 분실물 관리", color = NeonAmber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Button(
+                    onClick = { viewModel.clearLostData() },
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.LockOpen, contentDescription = null, tint = NeonAmber, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("🔓 분실물 관리자 모드 열기", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("🔓 관리자 모드 활성화됨", color = NeonAmber, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Button(
-                        onClick = { viewModel.clearLostData() },
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed)
-                    ) {
-                        Text("대장 전체초기화")
-                    }
+                    Text("대장 전체초기화")
                 }
             }
         }
@@ -1010,7 +930,7 @@ fun LostTab(viewModel: MainViewModel) {
                             Text(item.name, color = SpaceText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             Text("📍 장소: ${item.location} · 습득: ${item.date}", color = SpaceTextSoft, fontSize = 11.5.sp)
                             if (isClaimed) {
-                                Text("Claimant: ${item.claimant}", color = NeonGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("찾아간 사람: ${item.claimant}", color = NeonGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -1025,14 +945,11 @@ fun LostTab(viewModel: MainViewModel) {
                                 Text(item.status, color = badgeColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
 
-                            if (!isClaimed) {
+                            if (!isClaimed && viewModel.lostAdminUnlocked) {
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Button(
                                     onClick = {
-                                        val claimantName = sPromptClaimant(viewModel.getApplication())
-                                        if (claimantName.isNotEmpty()) {
-                                            viewModel.claimLostItem(item, claimantName)
-                                        }
+                                        claiming = item
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonGreen.copy(alpha = 0.15f), contentColor = NeonGreen),
                                     shape = RoundedCornerShape(4.dp),
@@ -1052,23 +969,22 @@ fun LostTab(viewModel: MainViewModel) {
             }
         }
     }
-}
 
-// -----------------------------------------------------------------
-// MOCK POPUP SYSTEM STUBS
-// -----------------------------------------------------------------
-private fun sPromptStudentIdForVote(context: Context): String {
-    // Simple mock helper: In real Android prompt dialog would launch, let's auto-generate a valid ID index
-    return "105" + (10..99).random()
-}
-
-private fun sPromptPasscode(context: Context, msg: String): String {
-    // Default override fallback passcode input
-    return "0000"
-}
-
-private fun sPromptClaimant(context: Context): String {
-    return listOf("3-2 김민수", "1-5 이혜원", "2-3 박현우").random()
+    claiming?.let { item ->
+        var claimant by remember(item.id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { claiming = null }, containerColor = PanelSolid,
+            title = { Text("'${item.name}' 찾아간 사람", color = SpaceText, fontSize = 16.sp) },
+            text = {
+                OutlinedTextField(
+                    value = claimant, onValueChange = { claimant = it.take(40) }, singleLine = true, placeholder = { Text("예: 1-2 홍길동") },
+                    colors = TextFieldDefaults.colors(focusedContainerColor = PanelSolid, unfocusedContainerColor = PanelSolid, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText)
+                )
+            },
+            confirmButton = { TextButton(enabled = claimant.isNotBlank(), onClick = { viewModel.claimLostItem(item, claimant.trim()); claiming = null }) { Text("저장", color = NeonGreen) } },
+            dismissButton = { TextButton(onClick = { claiming = null }) { Text("취소", color = SpaceTextSoft) } }
+        )
+    }
 }
 
 // Simple locale number formatting helper

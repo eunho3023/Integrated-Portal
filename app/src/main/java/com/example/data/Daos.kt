@@ -201,7 +201,7 @@ interface AppDao {
     suspend fun deleteWrongAnswer(item: WrongAnswerEntity)
 
     // Questions (Q&A 서비스)
-    @Query("SELECT * FROM questions WHERE isPublic = 1 OR schoolId = :schoolId ORDER BY date DESC")
+    @Query("SELECT * FROM questions WHERE schoolId = :schoolId ORDER BY date DESC")
     fun getQuestionsFlow(schoolId: String): Flow<List<QuestionEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -272,5 +272,124 @@ interface AppDao {
 
     @Query("DELETE FROM friends WHERE myUid = :myUid AND friendUid = :friendUid")
     suspend fun deleteFriend(myUid: String, friendUid: String)
-}
 
+    // 서버에서 받은 목록으로 통째로 바꾸기 (동기화용)
+    @Transaction
+    suspend fun replaceRentals(schoolId: String, items: List<RentalEntity>) { clearRentals(schoolId); items.forEach { insertRental(it) } }
+
+    @Transaction
+    suspend fun replaceSuggestions(schoolId: String, items: List<SuggestionEntity>) { clearSuggestions(schoolId); items.forEach { insertSuggestion(it) } }
+
+    @Query("DELETE FROM roster_names WHERE schoolId = :schoolId")
+    suspend fun clearRosterNames(schoolId: String)
+
+    @Transaction
+    suspend fun replaceRosterNames(schoolId: String, items: List<RosterNameEntity>) { clearRosterNames(schoolId); insertRosterNames(items) }
+
+    @Transaction
+    suspend fun replaceUniformChecks(schoolId: String, items: List<UniformCheckEntity>) { clearUniformChecks(schoolId); insertUniformChecks(items) }
+
+    @Transaction
+    suspend fun replaceAttendances(schoolId: String, items: List<AttendanceEntity>) { clearAttendances(schoolId); insertAttendances(items) }
+
+    @Transaction
+    suspend fun replaceMeritLogs(schoolId: String, items: List<MeritLogEntity>) { clearMeritLogs(schoolId); items.forEach { insertMeritLog(it) } }
+
+    @Query("DELETE FROM clean_zones WHERE schoolId = :schoolId")
+    suspend fun clearCleanZones(schoolId: String)
+
+    @Transaction
+    suspend fun replaceCleanZones(schoolId: String, items: List<CleanZoneEntity>) { clearCleanZones(schoolId); items.forEach { insertCleanZone(it) } }
+
+    @Transaction
+    suspend fun replaceFunds(schoolId: String, items: List<FundEntity>) { clearFunds(schoolId); items.forEach { insertFund(it) } }
+
+    @Query("DELETE FROM votes WHERE schoolId = :schoolId")
+    suspend fun clearVotes(schoolId: String)
+
+    @Transaction
+    suspend fun replaceVotes(schoolId: String, items: List<VoteEntity>) { clearVotes(schoolId); items.forEach { insertVote(it) } }
+
+    @Transaction
+    suspend fun replaceLostItems(schoolId: String, items: List<LostItemEntity>) { clearLostItems(schoolId); items.forEach { insertLostItem(it) } }
+
+    @Query("DELETE FROM item_stocks WHERE schoolId = :schoolId")
+    suspend fun clearItemStocks(schoolId: String)
+
+    @Transaction
+    suspend fun replaceItemStocks(schoolId: String, items: List<ItemStockEntity>) { clearItemStocks(schoolId); insertItemStocks(items) }
+
+    @Query("DELETE FROM wrong_answers WHERE schoolId = :schoolId")
+    suspend fun clearWrongAnswers(schoolId: String)
+
+    @Transaction
+    suspend fun replaceWrongAnswers(schoolId: String, items: List<WrongAnswerEntity>) { clearWrongAnswers(schoolId); items.forEach { insertWrongAnswer(it) } }
+
+    @Query("DELETE FROM project_groups WHERE schoolId = :schoolId")
+    suspend fun clearProjectGroups(schoolId: String)
+
+    @Transaction
+    suspend fun replaceProjectGroups(schoolId: String, items: List<ProjectGroupEntity>) { clearProjectGroups(schoolId); items.forEach { insertProjectGroup(it) } }
+
+    @Query("DELETE FROM project_tasks WHERE schoolId = :schoolId")
+    suspend fun clearProjectTasks(schoolId: String)
+
+    @Transaction
+    suspend fun replaceProjectTasks(schoolId: String, items: List<ProjectTaskEntity>) { clearProjectTasks(schoolId); items.forEach { insertProjectTask(it) } }
+
+    @Query("DELETE FROM project_resources WHERE schoolId = :schoolId")
+    suspend fun clearProjectResources(schoolId: String)
+
+    @Transaction
+    suspend fun replaceProjectResources(schoolId: String, items: List<ProjectResourceEntity>) { clearProjectResources(schoolId); items.forEach { insertProjectResource(it) } }
+
+    @Query("DELETE FROM project_evaluations WHERE schoolId = :schoolId")
+    suspend fun clearProjectEvaluations(schoolId: String)
+
+    @Transaction
+    suspend fun replaceProjectEvaluations(schoolId: String, items: List<ProjectEvaluationEntity>) { clearProjectEvaluations(schoolId); items.forEach { insertProjectEvaluation(it) } }
+
+    @Query("DELETE FROM timetables WHERE schoolId = :schoolId")
+    suspend fun clearTimetables(schoolId: String)
+
+    @Transaction
+    suspend fun replaceTimetables(schoolId: String, items: List<TimetableEntity>) { clearTimetables(schoolId); insertTimetables(items) }
+
+    @Query("DELETE FROM users WHERE schoolId = :schoolId")
+    suspend fun clearUsers(schoolId: String)
+
+    @Transaction
+    suspend fun replaceUsers(schoolId: String, items: List<UserEntity>) { clearUsers(schoolId); items.forEach { insertUser(it) } }
+
+    @Query("DELETE FROM questions WHERE schoolId = :schoolId AND isPublic = 1")
+    suspend fun clearPublicQuestions(schoolId: String)
+
+    @Transaction
+    suspend fun replacePublicQuestions(schoolId: String, items: List<QuestionEntity>) { clearPublicQuestions(schoolId); items.forEach { insertQuestion(it) } }
+
+    @Query("UPDATE users SET password = '' WHERE password != ''")
+    suspend fun erasePasswords()
+
+    @Transaction
+    suspend fun clearSchoolCache(schoolId: String) {
+        clearRentals(schoolId)
+        clearSuggestions(schoolId)
+        clearRosterNames(schoolId)
+        clearUniformChecks(schoolId)
+        clearAttendances(schoolId)
+        clearMeritLogs(schoolId)
+        clearCleanZones(schoolId)
+        clearFunds(schoolId)
+        clearVotes(schoolId)
+        clearLostItems(schoolId)
+        clearItemStocks(schoolId)
+        clearWrongAnswers(schoolId)
+        clearProjectGroups(schoolId)
+        clearProjectTasks(schoolId)
+        clearProjectResources(schoolId)
+        clearProjectEvaluations(schoolId)
+        clearTimetables(schoolId)
+        clearUsers(schoolId)
+        clearPublicQuestions(schoolId)
+    }
+}

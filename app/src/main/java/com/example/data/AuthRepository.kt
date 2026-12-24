@@ -1,0 +1,166 @@
+package com.example.data
+
+import com.google.firebase.auth.EmailAuthProvider
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.DatabaseException
+import com.google.firebase.database.ValueEventListener
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.map
+import java.security.SecureRandom
+import java.util.UUID
+
+/** 화면에 그대로 보여 줄 수 있는 오류 */
+class UserMessageException(message: String) : Exception(message)
+
+data class NeisSchool(val name: String, val address: String, val officeCode: String, val schoolCode: String)
+
+/** 급식 조회에 필요한 교육청 코드를 함께 담은 학교 정보 */
+data class SchoolInfo(val school: SchoolEntity, val neisOffice: String, val neisCode: String)
+
+/** 비밀번호는 Firebase Authentication 만 다루며, 데이터베이스에는 저장하지 않습니다. */
+class AuthRepository {
+    private val auth get() = Fb.auth
+    private val root get() = Fb.root
+
+    fun userFlow(): Flow<FirebaseUser?> = callbackFlow {
+        val listener = FirebaseAuth.AuthStateListener { trySend(it.currentUser) }
+        auth.addAuthStateListener(listener)
+        awaitClose { auth.removeAuthStateListener(listener) }
+    }
+
+    /** 소속 학교를 아직 정하지 않았으면 null */
+    fun profileFlow(user: FirebaseUser): Flow<UserEntity?> = values(root.child("users").child(user.uid)).map { s ->
+        if (s.exists()) s.toUser().copy(username = user.email.orEmpty()) else null
+    }
+
+    fun schoolFlow(schoolId: String): Flow<SchoolInfo?> = values(root.child("schools").child(schoolId)).map { s ->
+        if (!s.exists()) null else SchoolInfo(
+            SchoolEntity(schoolId, s.str("name"), s.str("inviteCode"), s.long("createdAt")), s.str("neisOffice"), s.str("neisCode")
+        )
+    }
+
+    suspend fun signIn(email: String, password: String) { auth.signInWithEmailAndPassword(email, password).awaitTask() }
+
+    suspend fun signUp(email: String, password: String) {
+        if (password.length < 8) throw UserMessageException("비밀번호는 8자 이상으로 정해 주세요.")
+        auth.createUserWithEmailAndPassword(email, password).awaitTask()
+    }
+
+    suspend fun sendPasswordReset(email: String) { auth.sendPasswordResetEmail(email).awaitTask() }
+
+    fun signOut() = auth.signOut()
+
+    suspend fun joinSchool(rawCode: String, displayName: String, grade: String, classNum: String, num: String) {
+        val code = rawCode.trim().uppercase()
+        if (!Regex("[A-Z0-9]{8}").matches(code)) throw UserMessageException("초대 코드는 영문과 숫자 8자리예요.")
+        val invite = root.child("invite_codes").child(code).get().awaitTask()
+        val schoolId = invite?.child("schoolId")?.value?.toString()
+            ?: throw UserMessageException("초대 코드를 찾을 수 없어요. 다시 확인해 주세요.")
+        saveProfile(displayName, "student", schoolId, grade, classNum, num, code)
+    }
+
+    /** 만든 사람이 그 학교의 교사가 됩니다. */
+    suspend fun createSchool(name: String, neis: NeisSchool?, displayName: String) {
+        val uid = requireUid()
+        val schoolId = "sch_" + UUID.randomUUID().toString().replace("-", "").take(16)
+        val letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val random = SecureRandom()
+        val code = String(CharArray(8) { letters[random.nextInt(letters.length)] })
+        root.child("schools").child(schoolId).setValue(
+            mapOf(
+                "schoolId" to schoolId, "name" to name.trim().take(60), "inviteCode" to code, "createdAt" to System.currentTimeMillis(),
+                "ownerUid" to uid, "neisOffice" to neis?.officeCode, "neisCode" to neis?.schoolCode
+            )
+        ).awaitTask()
+        root.child("invite_codes").child(code).setValue(mapOf("inviteCode" to code, "schoolId" to schoolId)).awaitTask()
+        saveProfile(displayName, "teacher", schoolId, "1", "1", "1", null)
+    }
+
+    private suspend fun saveProfile(name: String, role: String, schoolId: String, grade: String, classNum: String, num: String, joinCode: String?) {
+        val uid = requireUid()
+        root.child("users").child(uid).setValue(
+            mapOf(
+                "uid" to uid, "displayName" to validName(name), "role" to role, "schoolId" to schoolId, "joinCode" to joinCode,
+                "grade" to number(grade), "classNum" to number(classNum), "num" to number(num), "createdAt" to System.currentTimeMillis()
+            )
+        ).awaitTask()
+    }
+
+    suspend fun updateProfile(name: String, phone: String, grade: String, classNum: String, num: String) {
+        root.child("users").child(requireUid()).updateChildren(
+            mapOf(
+                "displayName" to validName(name), "phoneNumber" to phone.trim(),
+                "grade" to number(grade), "classNum" to number(classNum), "num" to number(num)
+            )
+        ).awaitTask()
+    }
+
+    suspend fun setMemberRole(uid: String, role: String) { root.child("users").child(uid).updateChildren(mapOf("role" to role)).awaitTask() }
+
+    suspend fun removeMember(uid: String) { root.child("users").child(uid).removeValue().awaitTask() }
+
+    /** 되돌릴 수 없으므로 비밀번호를 다시 확인한 뒤에만 지웁니다. */
+    suspend fun deleteAccount(password: String) {
+        val user = auth.currentUser ?: throw UserMessageException("먼저 로그인해 주세요.")
+        user.reauthenticate(EmailAuthProvider.getCredential(user.email.orEmpty(), password)).awaitTask()
+        root.child("users").child(user.uid).removeValue().awaitTask()
+        user.delete().awaitTask()
+    }
+
+    private fun requireUid() = auth.currentUser?.uid ?: throw UserMessageException("먼저 로그인해 주세요.")
+
+    private fun validName(name: String): String {
+        val clean = name.trim()
+        if (clean.isEmpty() || clean.length > 30) throw UserMessageException("이름을 1~30자로 적어 주세요.")
+        return clean
+    }
+
+    // 웹과 같은 반으로 묶이도록 "01" 도 "1" 로 저장합니다.
+    private fun number(text: String) = (text.trim().toIntOrNull()?.takeIf { it in 1..99 }
+        ?: throw UserMessageException("학년, 반, 번호를 숫자로 적어 주세요.")).toString()
+
+    companion object {
+        fun message(e: Throwable): String = when (e) {
+            is UserMessageException -> e.message.orEmpty()
+            is FirebaseNetworkException -> "인터넷 연결을 확인해 주세요."
+            is FirebaseTooManyRequestsException -> "시도가 너무 많았어요. 잠시 뒤 다시 해 주세요."
+            is FirebaseAuthException -> when (e.errorCode) {
+                "ERROR_INVALID_EMAIL" -> "이메일 주소를 다시 확인해 주세요."
+                "ERROR_EMAIL_ALREADY_IN_USE" -> "이미 가입된 이메일이에요. 로그인해 주세요."
+                "ERROR_WEAK_PASSWORD" -> "비밀번호를 더 길게 정해 주세요."
+                "ERROR_OPERATION_NOT_ALLOWED" -> "Firebase 콘솔에서 이메일/비밀번호 로그인을 먼저 켜야 해요."
+                "ERROR_USER_DISABLED" -> "사용이 중지된 계정이에요."
+                else -> "이메일 또는 비밀번호가 맞지 않아요."
+            }
+            is DatabaseException -> "권한이 없거나 서버에 저장하지 못했어요."
+            else -> "처리하지 못했어요. 잠시 뒤 다시 해 주세요."
+        }
+    }
+}
+
+internal fun values(ref: com.google.firebase.database.Query): Flow<DataSnapshot> = callbackFlow {
+    val listener = object : ValueEventListener {
+        override fun onDataChange(snapshot: DataSnapshot) { trySend(snapshot) }
+        override fun onCancelled(error: DatabaseError) { close(error.toException()) }
+    }
+    ref.addValueEventListener(listener)
+    awaitClose { ref.removeEventListener(listener) }
+}
+
+internal fun DataSnapshot.str(key: String, default: String = ""): String = child(key).value?.toString() ?: default
+internal fun DataSnapshot.int(key: String, default: Int = 0): Int = str(key).toIntOrNull() ?: default
+internal fun DataSnapshot.long(key: String): Long = str(key).toLongOrNull() ?: 0L
+
+internal fun DataSnapshot.toUser() = UserEntity(
+    uid = key.orEmpty(), username = "", displayName = str("displayName"), role = str("role", "student"), schoolId = str("schoolId"),
+    createdAt = long("createdAt"), phoneNumber = str("phoneNumber"), password = "",
+    grade = str("grade", "1"), classNum = str("classNum", "1"), num = str("num", "1")
+)

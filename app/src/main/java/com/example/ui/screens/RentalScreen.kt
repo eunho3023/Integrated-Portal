@@ -110,7 +110,7 @@ fun RentalScreen(
                                 stockToUpdateQty = stock.totalQty.toString()
                                 showUpdateStockDialog = true
                             } else {
-                                viewModel.showToast("🔓 관리자 메뉴를 먼저 해제하면 수량을 변경할 수 있습니다.")
+                                viewModel.showToast("🔒 수량은 반장·실장 이상만 바꿀 수 있습니다.")
                             }
                         }
                         .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -389,38 +389,16 @@ fun RentalScreen(
             }
         }
 
-        // 3. Admin Tools Section (학생 계정에게는 안 뜨게 처리, 비밀번호 없이 즉시 해제)
-        if (viewModel.currentUser?.role != "student") {
-            if (!viewModel.rentAdminUnlocked) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            viewModel.rentAdminUnlocked = true
-                            viewModel.showToast("🔓 대여 관리자 권한이 활성화되었습니다.")
-                        }
-                        .border(1.dp, NeonAmber.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                        .background(NeonAmber.copy(alpha = 0.05f))
-                        .padding(14.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.LockOpen, contentDescription = null, tint = NeonAmber, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("🔓 관리자 메뉴 열기", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                }
-            } else {
+        // 3. Admin Tools Section
+        if (viewModel.rentAdminUnlocked) {
+            run {
                 GlassmorphicCard(accentColor = NeonAmber) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("⚙️ 관리자 설정 (잠금해제됨)", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        IconButton(onClick = { viewModel.rentAdminUnlocked = false }) {
-                            Icon(Icons.Default.LockOpen, contentDescription = "Lock", tint = NeonAmber)
-                        }
+                        Text("⚙️ 관리자 설정", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -490,22 +468,7 @@ fun RentalScreen(
                     // Add Item
                     Button(
                         onClick = {
-                            val currentUser = viewModel.currentUser
-                            if (currentUser == null) {
-                                viewModel.showToast("⚠️ 회원가입 및 로그인한 사용자만 물품을 등록할 수 있습니다.")
-                            } else {
-                                val isAllowedRole = viewModel.isLeaderUp() || viewModel.rentAdminUnlocked ||
-                                    (currentUser.role in listOf("leader", "staff", "teacher", "admin")) ||
-                                    currentUser.displayName.contains("실장") || currentUser.displayName.contains("부장") ||
-                                    currentUser.displayName.contains("선생") || currentUser.displayName.contains("교사") ||
-                                    currentUser.displayName.contains("관리자")
-
-                                if (isAllowedRole) {
-                                    showAddItemDialog = true
-                                } else {
-                                    viewModel.showToast("⚠️ 물품 추가 권한이 없습니다. (반 실장/부실장, 학생회/부장, 교사, 관리자 전용)")
-                                }
-                            }
+                            showAddItemDialog = true
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonPurple.copy(alpha = 0.15f), contentColor = NeonPurple),
                         shape = RoundedCornerShape(8.dp),
@@ -660,6 +623,7 @@ fun RentalScreen(
                         ) {
                             if (rental.status == "대여중") {
                                 Button(
+                                    enabled = viewModel.rentAdminUnlocked,
                                     onClick = { viewModel.returnRental(rental) },
                                     colors = ButtonDefaults.buttonColors(containerColor = NeonGreen.copy(alpha = 0.15f), contentColor = NeonGreen),
                                     shape = RoundedCornerShape(6.dp),
