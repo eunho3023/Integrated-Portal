@@ -158,7 +158,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                     }
 
                     Button(
-                        onClick = { viewModel.clearUniformData() },
+                        onClick = askBeforeClear("이 반뿐 아니라 모든 반, 모든 날짜의 교복 점검 기록을 지워요.") { viewModel.clearUniformData() },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(34.dp),
@@ -259,9 +259,8 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                             placeholder = { Text("이름") },
                             colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText),
                             textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
-                            modifier = Modifier
-                                .weight(2f)
-                                .height(46.dp)
+                            singleLine = true,
+                            modifier = Modifier.weight(2f)
                         )
 
                         Row(
@@ -464,7 +463,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                     }
 
                     Button(
-                        onClick = { viewModel.clearAttendData() },
+                        onClick = askBeforeClear("이 반뿐 아니라 모든 반, 모든 날짜의 출결 기록을 지워요.") { viewModel.clearAttendData() },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(34.dp),
@@ -545,9 +544,8 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                             placeholder = { Text("이름") },
                             colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText),
                             textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
-                            modifier = Modifier
-                                .weight(2f)
-                                .height(46.dp)
+                            singleLine = true,
+                            modifier = Modifier.weight(2f)
                         )
 
                         Row(

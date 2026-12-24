@@ -482,7 +482,7 @@ fun RentalScreen(
 
                     // Reset Data
                     Button(
-                        onClick = { viewModel.clearRentals() },
+                        onClick = askBeforeClear("우리 학교의 대여 기록을 모두 지우고, 빌려준 개수도 0으로 되돌려요.") { viewModel.clearRentals() },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(36.dp),
