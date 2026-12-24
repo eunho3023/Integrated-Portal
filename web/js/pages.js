@@ -1,4 +1,4 @@
-import { at, col, add, patch, drop, list, newId, state, can, ROLES, set, update, remove, push, increment } from './db.js';
+import { at, col, add, patch, drop, list, newId, state, can, ROLES, set, update, remove, push, get, increment } from './db.js';
 import { query, orderByChild, equalTo } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
 import { h, card, form, field, btn, tag, table, empty, num, won, ymd, run, live } from './ui.js';
 import { meals } from './neis.js';
@@ -46,19 +46,23 @@ const home = (watch) => [
       const rows = list(s).filter((t) => t.grade === state.profile.grade && t.classNum === state.profile.classNum && t.dayOfWeek === d).sort((a, b) => a.period - b.period);
       return rows.length ? rows.map((t) => h('div', { cls: 'row between' }, h('span', {}, `${t.period}교시`), h('strong', {}, t.subject))) : empty('오늘 등록된 수업이 없어요.');
     })),
-    card('진행 중인 투표', watch(col('votes'), (s) => { const v = newest(list(s)).filter((x) => x.status === 'open'); return v.length ? v.slice(0, 5).map((x) => h('a', { href: '#votes' }, x.question)) : empty('진행 중인 투표가 없어요.'); })),
+    card('진행 중인 투표', watch(col('votes'), (s) => { const v = newest(list(s)).filter((x) => x.status === 'open' && inScope(x)); return v.length ? v.slice(0, 5).map((x) => h('a', { href: '#votes' }, x.question)) : empty('진행 중인 투표가 없어요.'); })),
     card('대여 중인 물품', watch(col('rentals'), (s) => { const r = list(s).filter((x) => x.status === '대여중'); const late = r.filter((x) => x.returnDate && x.returnDate < today()).length; return [h('span', { cls: 'big' }, `${r.length}건`), late ? tag(`반납일 지남 ${late}건`, 'bad') : null]; }))),
 ];
 
 /* ---------- 시간표 ---------- */
-function timetable(watch) {
+function timetable(watch, listen) {
+  let rows = null;
   const slot = h('div', { cls: 'stack' });
-  const draw = () => slot.replaceChildren(watch(col('timetables'), (s) => {
-    const map = Object.fromEntries(list(s).filter((t) => t.grade === pickClass.grade && t.classNum === pickClass.cls).map((t) => [`${t.dayOfWeek}${t.period}`, t]));
-    return h('div', { cls: 'scroll' }, h('table', { cls: 'tt' }, h('thead', {}, h('tr', {}, h('th', {}, '교시'), DAYS.map((d) => h('th', {}, d)))),
-      h('tbody', {}, [1, 2, 3, 4, 5, 6, 7].map((p) => h('tr', {}, h('th', {}, p), DAYS.map((d) => { const t = map[d + p]; return h('td', {}, t ? [h('strong', {}, t.subject), t.teacherName && h('div', { cls: 'muted' }, t.teacherName)] : '–'); }))))));
-  }));
+  // 연결은 한 번만 만들고, 반을 바꾸면 받아 둔 자료로 화면만 다시 그립니다.
+  const draw = () => {
+    if (!rows) return slot.replaceChildren(empty('불러오는 중…'));
+    const map = Object.fromEntries(rows.filter((t) => t.grade === pickClass.grade && t.classNum === pickClass.cls).map((t) => [`${t.dayOfWeek}${t.period}`, t]));
+    slot.replaceChildren(h('div', { cls: 'scroll' }, h('table', { cls: 'tt' }, h('thead', {}, h('tr', {}, h('th', {}, '교시'), DAYS.map((d) => h('th', {}, d)))),
+      h('tbody', {}, [1, 2, 3, 4, 5, 6, 7].map((p) => h('tr', {}, h('th', {}, p), DAYS.map((d) => { const t = map[d + p]; return h('td', {}, t ? [h('strong', {}, t.subject), t.teacherName && h('div', { cls: 'muted' }, t.teacherName)] : '–'); })))))));
+  };
   const picker = classPicker(draw); draw();
+  listen(col('timetables'), (s) => { rows = list(s); draw(); });
   return [card(null, picker, slot), can('leader') && card('수업 입력', empty('위에서 고른 반에 저장돼요. 과목을 비우면 그 칸을 지워요.'), form([
     field('요일', 'day', { options: DAYS }), field('교시', 'period', { options: ['1', '2', '3', '4', '5', '6', '7'] }),
     field('과목', 'subject', { required: false, maxlength: 20 }), field('선생님', 'teacherName', { required: false, maxlength: 20 }), field('교실', 'classroom', { required: false, maxlength: 20 })],
@@ -73,14 +77,23 @@ function rentals(watch, listen) {
   const out = (name) => rents.filter((r) => r.item === name && r.status === '대여중').length;
   const draw = () => {
     stockBox.replaceChildren(table(['물품', '남은 수량', ''], stocks.map((s) => [s.itemName, num(`${s.totalQty - out(s.itemName)} / ${s.totalQty}`),
-      can('leader') && btn('삭제', () => drop('item_stocks', s.id), { cls: 'small danger', ask: `${s.itemName} 물품을 삭제할까요?` })]), '등록된 물품이 없어요.'));
+      can('leader') && btn('삭제', () => { if (out(s.itemName)) throw new Error('빌려준 물품이 있어요. 모두 반납받은 뒤 삭제해 주세요.'); return drop('item_stocks', s.id); }, { cls: 'small danger', ask: `${s.itemName} 물품을 삭제할까요?` })]), '등록된 물품이 없어요.'));
     const keep = itemSel.value;
     itemSel.replaceChildren(...stocks.map((s) => { const left = s.totalQty - out(s.itemName); return h('option', { value: s.itemName, disabled: left <= 0 }, `${s.itemName} (${left}개 남음)`); }));
     if (keep && stocks.some((s) => s.itemName === keep)) itemSel.value = keep;
     const rows = newest(rents.filter((r) => (only === '전체' || r.status === only) && `${r.name} ${r.item}`.includes(word)));
     rentBox.replaceChildren(table(['학생', '물품', '대여일', '반납 예정', '상태', ''], rows.map((r) => [[h('strong', {}, r.name), h('div', { cls: 'muted' }, student(r.grade, r.classNum, r.num))], r.item, r.rentDate, r.returnDate,
       r.status === '반납완료' ? tag('반납완료', 'ok') : r.returnDate < today() ? tag('반납일 지남', 'bad') : tag('대여중', 'warn'),
-      can('leader') && r.status === '대여중' && btn('반납', () => patch('rentals', r.id, { status: '반납완료' }), { cls: 'small', done: '반납 처리했어요.' })])));
+      can('leader') && r.status === '대여중' && btn('반납', () => move(r.item, -1, { [`${r.id}/status`]: '반납완료' }), { cls: 'small', done: '반납 처리했어요.' })])));
+  };
+  // 대여 기록과 빌려준 개수를 한 번에 바꿉니다. 재고를 넘으면 서버가 둘 다 거절합니다.
+  const move = async (item, n, change) => {
+    const sid = state.profile.schoolId, up = Object.fromEntries(Object.entries(change).map(([k, v]) => [`rentals/${sid}/${k}`, v]));
+    if (n > 0 || stocks.some((s) => s.itemName === item)) up[`item_stocks/${sid}/${sid}-${item}/rented`] = increment(n);
+    try { await update(at('/'), up); } catch (e) {
+      if (!/permission.denied/i.test(`${e?.code}${e?.message}`)) throw e;
+      throw new Error(n > 0 ? '남은 물품이 없거나 대여할 권한이 없어요.' : '이미 반납했거나 반납할 권한이 없어요.');
+    }
   };
   listen(col('item_stocks'), (s) => { stocks = list(s); draw(); });
   listen(col('rentals'), (s) => { rents = list(s); draw(); });
@@ -89,12 +102,17 @@ function rentals(watch, listen) {
     can('leader') && card('대여 등록', form([...person(), h('label', {}, '물품', itemSel), field('반납 예정일', 'returnDate', { type: 'date', value: ymd(week) })], '대여 등록', (d) => {
       const s = stocks.find((x) => x.itemName === d.item);
       if (!s || s.totalQty - out(d.item) <= 0) throw new Error('남은 물품이 없어요.');
-      return add('rentals', { ...classOf(d), item: d.item, rentDate: today(), returnDate: d.returnDate, status: '대여중' });
+      const id = newId();
+      return move(d.item, 1, { [id]: { id, schoolId: state.profile.schoolId, ...classOf(d), item: d.item, rentDate: today(), returnDate: d.returnDate, status: '대여중' } });
     }, { done: '대여를 등록했어요.' })),
     card('대여 기록', h('div', { cls: 'row' }, h('input', { type: 'search', placeholder: '이름이나 물품 검색', 'aria-label': '검색', oninput: (e) => { word = e.target.value.trim(); draw(); } }),
       h('select', { 'aria-label': '상태', onchange: (e) => { only = e.target.value; draw(); } }, ['대여중', '반납완료', '전체'].map((x) => h('option', {}, x)))), rentBox),
     card('물품 재고', stockBox, can('leader') && form([field('물품 이름', 'itemName', { maxlength: 30, pattern: '[^.#$\\[\\]\\/]+', title: '. # $ [ ] / 는 쓸 수 없어요' }), field('전체 수량', 'totalQty', { type: 'number', min: 1, max: 9999 })], '추가·수량 변경',
-      (d) => add('item_stocks', { itemName: d.itemName, totalQty: Number(d.totalQty) }, `${state.profile.schoolId}-${d.itemName}`), { done: '물품을 저장했어요.' })),
+      (d) => {
+        const id = `${state.profile.schoolId}-${d.itemName}`;
+        if (Number(d.totalQty) < out(d.itemName)) throw new Error(`지금 ${out(d.itemName)}개를 빌려줬어요. 그보다 적게 줄일 수 없어요.`);
+        return patch('item_stocks', id, { id, schoolId: state.profile.schoolId, itemName: d.itemName, totalQty: Number(d.totalQty) });
+      }, { done: '물품을 저장했어요.' })),
   ];
 }
 
@@ -157,19 +175,22 @@ const funds = (watch) => [
 ];
 
 /* ---------- 투표: 누가 투표했는지만 남고 무엇을 골랐는지는 저장하지 않습니다 ---------- */
+// scope 가 'class' 면 그 반만, 없거나 'school' 이면 학교 전체가 참여합니다.
+const inScope = (v) => v.scope !== 'class' || (v.grade === state.profile.grade && v.classNum === state.profile.classNum);
 const votes = (watch) => [
-  watch(col('votes'), (s) => { const a = newest(list(s)); return a.length ? a.map((v) => {
+  watch(col('votes'), (s) => { const a = newest(list(s)).filter((v) => inScope(v) || can('teacher')); return a.length ? a.map((v) => {
     const labels = v.optionsData.split('\n').map((o) => o.split('::')[0]), total = v.total || 0, voted = v.voters?.[state.user.uid], open = v.status === 'open';
-    return card(v.question, h('div', { cls: 'row' }, open ? tag('진행 중', 'ok') : tag('마감'), tag(`${total}명 참여`), voted && tag('참여함')),
-      labels.map((l, i) => { const n = v.tally?.[`o${i}`] || 0; return open && !voted
+    return card(v.question, h('div', { cls: 'row' }, tag(v.scope === 'class' ? `${v.grade}학년 ${v.classNum}반` : '학교 전체'), open ? tag('진행 중', 'ok') : tag('마감'), tag(`${total}명 참여`), voted && tag('참여함')),
+      labels.map((l, i) => { const n = v.tally?.[`o${i}`] || 0; return open && !voted && inScope(v)
         ? btn(l, () => update(col('votes', v.id), { [`tally/o${i}`]: increment(1), total: increment(1), [`voters/${state.user.uid}`]: true }), { done: '투표했어요.' })
         : h('div', {}, h('div', { cls: 'row between' }, h('span', {}, l), h('span', {}, `${n}표`)), h('div', { cls: 'bar' }, h('i', { style: `width:${total ? (n / total) * 100 : 0}%` }))); }),
       can('leader') && h('div', { cls: 'row' }, open && btn('마감', () => set(col('votes', `${v.id}/status`), 'closed'), { cls: 'small', ask: '투표를 마감할까요? 다시 열 수 없어요.' }), btn('삭제', () => drop('votes', v.id), { cls: 'small danger', ask: '투표와 결과를 삭제할까요?' })));
   }) : card(null, empty('아직 투표가 없어요.')); }),
-  can('leader') && card('투표 만들기', form([field('질문', 'question', { maxlength: 100, wide: true }), field('선택지 (한 줄에 하나, 2~6개)', 'options', { area: true, wide: true })], '만들기', (d) => {
+  can('leader') && card('투표 만들기', form([field('질문', 'question', { maxlength: 100, wide: true }), field('선택지 (한 줄에 하나, 2~6개)', 'options', { area: true, wide: true }),
+    field('참여 범위', 'scope', { options: [['school', '학교 전체'], ['class', `우리 반 (${state.profile.grade}학년 ${state.profile.classNum}반)`]] })], '만들기', (d) => {
     const o = [...new Set(d.options.split('\n').map((x) => x.replaceAll('::', ':').trim()).filter(Boolean))];
     if (o.length < 2 || o.length > 6) throw new Error('서로 다른 선택지를 2~6개 적어 주세요.');
-    return add('votes', { question: d.question, grade: state.profile.grade, classNum: state.profile.classNum, status: 'open', date: today(), optionsData: o.map((x) => `${x}::0`).join('\n'), votersData: '', total: 0, tally: { o0: 0, o1: 0, o2: 0, o3: 0, o4: 0, o5: 0 } });
+    return add('votes', { question: d.question, scope: d.scope, grade: state.profile.grade, classNum: state.profile.classNum, status: 'open', date: today(), optionsData: o.map((x) => `${x}::0`).join('\n'), votersData: '', total: 0, tally: { o0: 0, o1: 0, o2: 0, o3: 0, o4: 0, o5: 0 } });
   }, { done: '투표를 만들었어요.' })),
 ];
 
@@ -199,18 +220,32 @@ const questions = (watch) => [
     (q.authorUid === state.user.uid || can('teacher')) && h('div', {}, btn('질문 삭제', () => drop('questions', q.id), { cls: 'small danger', ask: '질문과 답변을 모두 삭제할까요?' }))); }) : card(null, empty('아직 질문이 없어요.')); }),
 ];
 
-/* ---------- 모둠 프로젝트 ---------- */
+/* ---------- 모둠 프로젝트: 만든 사람과 승인된 모둠원, 교사만 고칩니다 ---------- */
+async function removeProject(gid) {
+  const sid = state.profile.schoolId, up = { [`project_groups/${sid}/${gid}`]: null };
+  for (const name of ['project_tasks', 'project_resources', 'project_evaluations'])
+    for (const x of list(await get(col(name)))) if (x.gid === gid) up[`${name}/${sid}/${x.id}`] = null;
+  await update(at('/'), up);
+}
 function projects(watch, listen) {
   let groups = [], tasks = [];
   const box = h('div', { cls: 'stack' });
   const redraw = live(box);
   const draw = () => redraw(() => box.replaceChildren(...(groups.length ? newest([...groups]).map((g) => {
     const t = tasks.filter((x) => String(x.projectId) === g.id), done = t.filter((x) => x.status === '완료').length, own = g.ownerUid === state.user.uid || can('teacher');
+    const me = state.user.uid, team = g.memberUids || {}, asks = Object.entries(g.joinRequests || {}), edit = own || !!team[me], at_ = (p) => col('project_groups', `${g.id}/${p}`);
+    const accept = (uid, name) => { const names = g.membersData.split(',').map((m) => m.trim()).filter(Boolean);
+      return patch('project_groups', g.id, { [`memberUids/${uid}`]: name, [`joinRequests/${uid}`]: null, membersData: (names.includes(name) ? names : [...names, name]).join(', ') }); };
     return card(g.title, h('div', { cls: 'row' }, tag(g.subject), tag(`마감 ${g.dueDate}`, g.dueDate < today() ? 'bad' : 'warn'), tag(`${done}/${t.length} 완료`, 'ok')), empty(`모둠원: ${g.membersData}`),
-      table(['할 일', '담당', '마감', '상태', ''], t.map((x) => [x.taskName, x.assigneeName, x.dueDate, h('select', { 'aria-label': `${x.taskName} 상태`, onchange: (e) => run(() => patch('project_tasks', x.id, { status: e.target.value }), '상태를 바꿨어요.') }, ['대기', '진행중', '완료'].map((o) => h('option', { selected: o === x.status }, o))), btn('삭제', () => drop('project_tasks', x.id), { cls: 'small danger', ask: '할 일을 삭제할까요?' })]), '아직 할 일이 없어요.'),
-      form([field('할 일', 'taskName', { maxlength: 60 }), field('담당', 'assigneeName', { options: g.membersData.split(',').map((m) => m.trim()).filter(Boolean) }), field('역할', 'roleCategory', { options: ['총괄/리더', '자료조사', 'PPT제작', '발표', '보고서작성', '기타'] }), field('마감', 'dueDate', { type: 'date', value: g.dueDate })], '할 일 추가',
-        (d) => add('project_tasks', { ...d, projectId: Number(g.id), status: '대기', contributionWeight: 3 }), { done: '할 일을 추가했어요.' }),
-      own && h('div', {}, btn('프로젝트 삭제', async () => { await Promise.all(t.map((x) => drop('project_tasks', x.id))); await drop('project_groups', g.id); }, { cls: 'small danger', ask: '프로젝트와 할 일을 모두 삭제할까요?' })));
+      own && asks.map(([uid, name]) => h('div', { cls: 'row' }, h('span', {}, `${name} 님이 참여를 신청했어요.`), btn('승인', () => accept(uid, name), { cls: 'small', done: '모둠원으로 추가했어요.' }), btn('거절', () => patch('project_groups', g.id, { [`joinRequests/${uid}`]: null }), { cls: 'small danger' }))),
+      own && Object.keys(team).length > 0 && h('div', { cls: 'row' }, h('span', { cls: 'muted' }, '함께 고칠 수 있는 회원:'), Object.entries(team).map(([uid, name]) => btn(`${name} ✕`, () => patch('project_groups', g.id, { [`memberUids/${uid}`]: null }), { cls: 'small', 'aria-label': `${name} 내보내기`, ask: `${name} 님을 모둠에서 내보낼까요?` }))),
+      !own && h('div', { cls: 'row' }, team[me] ? btn('모둠 나가기', () => remove(at_(`memberUids/${me}`)), { cls: 'small', ask: '모둠에서 나갈까요?' })
+        : g.joinRequests?.[me] ? [tag('승인을 기다리는 중', 'warn'), btn('신청 취소', () => remove(at_(`joinRequests/${me}`)), { cls: 'small' })]
+          : [h('span', { cls: 'muted' }, '모둠원만 할 일을 고칠 수 있어요.'), btn('참여 신청', () => set(at_(`joinRequests/${me}`), state.profile.displayName), { cls: 'small', done: '참여를 신청했어요. 만든 사람이 승인하면 할 일을 고칠 수 있어요.' })]),
+      table(['할 일', '담당', '마감', '상태', ''], t.map((x) => [x.taskName, x.assigneeName, x.dueDate, !edit ? tag(x.status) : h('select', { 'aria-label': `${x.taskName} 상태`, onchange: (e) => run(() => patch('project_tasks', x.id, { status: e.target.value }), '상태를 바꿨어요.') }, ['대기', '진행중', '완료'].map((o) => h('option', { selected: o === x.status }, o))), edit && btn('삭제', () => drop('project_tasks', x.id), { cls: 'small danger', ask: '할 일을 삭제할까요?' })]), '아직 할 일이 없어요.'),
+      edit && form([field('할 일', 'taskName', { maxlength: 60 }), field('담당', 'assigneeName', { options: g.membersData.split(',').map((m) => m.trim()).filter(Boolean) }), field('역할', 'roleCategory', { options: ['총괄/리더', '자료조사', 'PPT제작', '발표', '보고서작성', '기타'] }), field('마감', 'dueDate', { type: 'date', value: g.dueDate })], '할 일 추가',
+        (d) => add('project_tasks', { ...d, gid: g.id, projectId: Number(g.id), status: '대기', contributionWeight: 3 }), { done: '할 일을 추가했어요.' }),
+      own && h('div', {}, btn('프로젝트 삭제', () => removeProject(g.id), { cls: 'small danger', ask: '프로젝트와 할 일, 자료, 평가를 모두 삭제할까요?' })));
   }) : [card(null, empty('아직 프로젝트가 없어요.'))])));
   listen(col('project_groups'), (s) => { groups = list(s); draw(); });
   listen(col('project_tasks'), (s) => { tasks = list(s); draw(); });

@@ -452,9 +452,10 @@ fun VoteTab(viewModel: MainViewModel) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var voteQuestion by remember { mutableStateOf("") }
     var voteOptionsText by remember { mutableStateOf("") }
+    var voteForClass by remember { mutableStateOf(false) }
 
     val filteredVotes = votes.filter {
-        it.grade == selectedGradeLocal && it.classNum == selectedClassLocal
+        it.grade.isEmpty() || (it.grade == selectedGradeLocal && it.classNum == selectedClassLocal && (viewModel.canVote(it) || viewModel.isTeacher()))
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -519,7 +520,7 @@ fun VoteTab(viewModel: MainViewModel) {
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.5.sp
                     )
-                    Text("📅 ${vote.date} 등록 · 총 $totalVotes 표", color = SpaceTextSoft, fontSize = 11.sp, modifier = Modifier.padding(vertical = 4.dp))
+                    Text("${if (vote.grade.isEmpty()) "🏫 학교 전체" else "👥 ${vote.grade}학년 ${vote.classNum}반"} · 📅 ${vote.date} 등록 · 총 $totalVotes 표", color = SpaceTextSoft, fontSize = 11.sp, modifier = Modifier.padding(vertical = 4.dp))
 
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -554,7 +555,7 @@ fun VoteTab(viewModel: MainViewModel) {
                                 )
                             }
 
-                            if (!isClosed && !viewModel.hasVoted(vote)) {
+                            if (!isClosed && viewModel.canVote(vote) && !viewModel.hasVoted(vote)) {
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Button(
                                     onClick = {
@@ -610,6 +611,12 @@ fun VoteTab(viewModel: MainViewModel) {
                         label = { Text("선택지 (쉼표 구분)") },
                         colors = TextFieldDefaults.colors(focusedContainerColor = PanelSolid, unfocusedContainerColor = PanelSolid, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText)
                     )
+                    listOf(false to "학교 전체", true to "${selectedGradeLocal}학년 ${selectedClassLocal}반만").forEach { (forClass, label) ->
+                        Row(modifier = Modifier.fillMaxWidth().clickable { voteForClass = forClass }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = voteForClass == forClass, onClick = { voteForClass = forClass })
+                            Text(label, color = SpaceText, fontSize = 13.sp)
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -619,7 +626,7 @@ fun VoteTab(viewModel: MainViewModel) {
                         viewModel.showToast("⚠️ 안건과 선택지 2~6개를 적어 주세요.")
                         return@TextButton
                     }
-                    viewModel.addVote(voteQuestion, selectedGradeLocal, selectedClassLocal, opts)
+                    viewModel.addVote(voteQuestion, if (voteForClass) selectedGradeLocal else "", if (voteForClass) selectedClassLocal else "", opts)
                     showCreateDialog = false
                     voteQuestion = ""
                     voteOptionsText = ""

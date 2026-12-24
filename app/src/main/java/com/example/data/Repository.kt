@@ -63,11 +63,24 @@ class AppRepository(private val appDao: AppDao) {
 
     // 대여
     fun getRentalsFlow(schoolId: String): Flow<List<RentalEntity>> = appDao.getRentalsFlow(schoolId)
-    suspend fun insertRental(rental: RentalEntity) { appDao.insertRental(rental); put("rentals", rental.schoolId, rental.id, rental) }
-    suspend fun clearRentals(schoolId: String, ids: List<Long>) { appDao.clearRentals(schoolId); remove("rentals", schoolId, ids) }
+    /** 대여 기록과 빌려준 개수(rented)를 한 번에 바꿉니다. 재고를 넘으면 서버가 둘 다 거절하므로 결과를 기다립니다. */
+    suspend fun rent(rental: RentalEntity) = moveStock(rental, 1, mapOf("rentals/${rental.schoolId}/${rental.id}" to rental))
+    suspend fun returnRental(rental: RentalEntity, stockExists: Boolean) =
+        moveStock(rental, if (stockExists) -1 else 0, mapOf("rentals/${rental.schoolId}/${rental.id}/status" to "반납완료"))
+    private suspend fun moveStock(r: RentalEntity, by: Long, changes: Map<String, Any?>) {
+        val stock = if (by == 0L) emptyMap() else mapOf("item_stocks/${r.schoolId}/${r.schoolId}-${r.item}/rented" to ServerValue.increment(by))
+        Fb.root.updateChildren(changes + stock).awaitTask()
+    }
+    suspend fun clearRentals(schoolId: String, ids: List<Long>, stocks: List<ItemStockEntity>) {
+        appDao.clearRentals(schoolId)
+        send("", ids.associate { "rentals/$schoolId/$it" to null } + stocks.associate { "item_stocks/$schoolId/${it.id}/rented" to 0 })
+    }
 
     fun getItemStocksFlow(schoolId: String): Flow<List<ItemStockEntity>> = appDao.getItemStocksFlow(schoolId)
-    suspend fun insertItemStock(stock: ItemStockEntity) { appDao.insertItemStock(stock); put("item_stocks", stock.schoolId, stock.id, stock) }
+    suspend fun insertItemStock(stock: ItemStockEntity) { appDao.insertItemStock(stock)
+        // 빌려준 개수(rented)는 그대로 두고 나머지만 저장합니다.
+        send("item_stocks/${stock.schoolId}/${stock.id}", mapOf("id" to stock.id, "schoolId" to stock.schoolId, "itemName" to stock.itemName, "totalQty" to stock.totalQty))
+    }
     suspend fun deleteItemStock(stock: ItemStockEntity) { appDao.deleteItemStock(stock); remove("item_stocks", stock.schoolId, listOf(stock.id)) }
 
     // 건의: 작성자는 본인만 읽을 수 있는 suggestion_authors 에만 남깁니다.
@@ -133,6 +146,7 @@ class AppRepository(private val appDao: AppDao) {
         appDao.insertVote(vote)
         put("votes", vote.schoolId, vote.id, mapOf(
             "id" to vote.id, "schoolId" to vote.schoolId, "question" to vote.question, "grade" to vote.grade, "classNum" to vote.classNum,
+            "scope" to if (vote.grade.isEmpty()) "school" else "class",
             "status" to vote.status, "date" to vote.date, "optionsData" to vote.optionsData, "votersData" to "",
             "total" to 0, "tally" to (0..5).associate { "o$it" to 0 }
         ))
@@ -179,18 +193,36 @@ class AppRepository(private val appDao: AppDao) {
             "membersData" to g.membersData, "status" to g.status, "createdAt" to g.createdAt, "ownerUid" to ownerUid
         ))
     }
-    suspend fun deleteProjectGroup(g: ProjectGroupEntity) { appDao.deleteProjectGroup(g); remove("project_groups", g.schoolId, listOf(g.id)) }
+    /** 할 일·자료·평가도 함께 지워 주인 없는 기록이 남지 않게 합니다. */
+    suspend fun deleteProjectGroup(g: ProjectGroupEntity, children: Map<String, List<Long>>) {
+        appDao.deleteProjectGroup(g)
+        send("", mapOf<String, Any?>("project_groups/${g.schoolId}/${g.id}" to null) +
+            children.flatMap { (name, ids) -> ids.map { "$name/${g.schoolId}/$it" to null } })
+    }
+    fun requestJoin(g: ProjectGroupEntity, uid: String, name: String?) = send("project_groups/${g.schoolId}/${g.id}/joinRequests", mapOf(uid to name))
+    fun answerJoin(g: ProjectGroupEntity, uid: String, name: String?) {
+        val names = g.membersData.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val accepted = if (name == null) emptyMap() else mapOf("memberUids/$uid" to name, "membersData" to (names + name).distinct().joinToString(", "))
+        send("project_groups/${g.schoolId}/${g.id}", mapOf<String, Any?>("joinRequests/$uid" to null) + accepted)
+    }
+    fun removeProjectMember(g: ProjectGroupEntity, uid: String) = send("project_groups/${g.schoolId}/${g.id}/memberUids", mapOf(uid to null))
 
     fun getProjectTasksFlow(schoolId: String): Flow<List<ProjectTaskEntity>> = appDao.getProjectTasksFlow(schoolId)
-    suspend fun insertProjectTask(task: ProjectTaskEntity) { appDao.insertProjectTask(task); put("project_tasks", task.schoolId, task.id, task) }
+    suspend fun insertProjectTask(task: ProjectTaskEntity) { appDao.insertProjectTask(task); put("project_tasks", task.schoolId, task.id, mapOf(
+        "id" to task.id, "gid" to "${task.projectId}", "projectId" to task.projectId, "schoolId" to task.schoolId, "taskName" to task.taskName, "assigneeName" to task.assigneeName,
+        "roleCategory" to task.roleCategory, "dueDate" to task.dueDate, "status" to task.status, "contributionWeight" to task.contributionWeight)) }
     suspend fun deleteProjectTask(task: ProjectTaskEntity) { appDao.deleteProjectTask(task); remove("project_tasks", task.schoolId, listOf(task.id)) }
 
     fun getProjectResourcesFlow(schoolId: String): Flow<List<ProjectResourceEntity>> = appDao.getProjectResourcesFlow(schoolId)
-    suspend fun insertProjectResource(r: ProjectResourceEntity) { appDao.insertProjectResource(r); put("project_resources", r.schoolId, r.id, r) }
+    suspend fun insertProjectResource(r: ProjectResourceEntity) { appDao.insertProjectResource(r); put("project_resources", r.schoolId, r.id, mapOf(
+        "id" to r.id, "gid" to "${r.projectId}", "projectId" to r.projectId, "schoolId" to r.schoolId, "uploaderName" to r.uploaderName, "title" to r.title,
+        "linkOrContent" to r.linkOrContent, "resourceType" to r.resourceType, "date" to r.date)) }
     suspend fun deleteProjectResource(r: ProjectResourceEntity) { appDao.deleteProjectResource(r); remove("project_resources", r.schoolId, listOf(r.id)) }
 
     fun getProjectEvaluationsFlow(schoolId: String): Flow<List<ProjectEvaluationEntity>> = appDao.getProjectEvaluationsFlow(schoolId)
-    suspend fun insertProjectEvaluation(e: ProjectEvaluationEntity) { appDao.insertProjectEvaluation(e); put("project_evaluations", e.schoolId, e.id, e) }
+    suspend fun insertProjectEvaluation(e: ProjectEvaluationEntity) { appDao.insertProjectEvaluation(e); put("project_evaluations", e.schoolId, e.id, mapOf(
+        "id" to e.id, "gid" to "${e.projectId}", "projectId" to e.projectId, "schoolId" to e.schoolId, "evaluatorName" to e.evaluatorName, "targetMemberName" to e.targetMemberName,
+        "responsibilityScore" to e.responsibilityScore, "qualityScore" to e.qualityScore, "collaborationScore" to e.collaborationScore, "comment" to e.comment, "date" to e.date)) }
 
     // 시간표
     fun getTimetableFlow(schoolId: String, grade: String, classNum: String): Flow<List<TimetableEntity>> = appDao.getTimetableFlow(schoolId, grade, classNum)

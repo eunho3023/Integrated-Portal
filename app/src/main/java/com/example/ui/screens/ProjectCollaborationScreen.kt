@@ -43,6 +43,8 @@ fun ProjectCollaborationScreen(viewModel: MainViewModel) {
     val projectResources by viewModel.projectResources.collectAsStateWithLifecycle()
     val projectEvaluations by viewModel.projectEvaluations.collectAsStateWithLifecycle()
 
+    val access by viewModel.projectAccess.collectAsStateWithLifecycle()
+
     val currentUser = viewModel.currentUser
     val allUsersList by viewModel.allUsers.collectAsStateWithLifecycle()
     val rosterList by viewModel.rosterNames.collectAsStateWithLifecycle()
@@ -225,6 +227,10 @@ fun ProjectCollaborationScreen(viewModel: MainViewModel) {
             val totalTasksCount = currentTasks.size
             val progressPercent = if (totalTasksCount > 0) (completedTasksCount.toFloat() / totalTasksCount.toFloat()) else 0f
 
+            val groupAccess = access[selectedGroup.id]
+            val owns = groupAccess != null && viewModel.ownsProject(selectedGroup.id)
+            val canEdit = groupAccess != null && viewModel.canEditProject(selectedGroup.id)
+
             // Project Info Banner
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -269,7 +275,7 @@ fun ProjectCollaborationScreen(viewModel: MainViewModel) {
                             )
                         }
 
-                        IconButton(onClick = { viewModel.deleteProjectGroup(selectedGroup) }) {
+                        if (owns) IconButton(onClick = { viewModel.deleteProjectGroup(selectedGroup) }) {
                             Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Group", tint = NeonRed)
                         }
                     }
@@ -304,6 +310,11 @@ fun ProjectCollaborationScreen(viewModel: MainViewModel) {
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+
+            groupAccess?.let { ProjectMembersCard(it, owns, currentUser?.uid.orEmpty(),
+                onJoin = { join -> viewModel.requestJoinProject(selectedGroup, join) },
+                onAnswer = { uid, name -> viewModel.answerJoinRequest(selectedGroup, uid, name) },
+                onRemove = { uid -> viewModel.removeProjectMember(selectedGroup, uid) }) }
 
             // Sub-Tab selector
             Row(
@@ -348,6 +359,7 @@ fun ProjectCollaborationScreen(viewModel: MainViewModel) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 when (activeSubTab) {
                     "tasks" -> TasksSubTab(
+                        canEdit = canEdit,
                         tasks = currentTasks,
                         groupMembers = selectedGroup.membersData.split(",").map { it.trim() },
                         onAddTaskClick = { showNewTaskModal = true },
@@ -359,6 +371,7 @@ fun ProjectCollaborationScreen(viewModel: MainViewModel) {
                         groupMembers = selectedGroup.membersData.split(",").map { it.trim() }
                     )
                     "resources" -> ResourcesSubTab(
+                        canEdit = canEdit,
                         resources = currentResources,
                         onAddResourceClick = { showNewResourceModal = true },
                         onDeleteResource = { res -> viewModel.deleteProjectResource(res) }
@@ -440,8 +453,32 @@ fun ProjectCollaborationScreen(viewModel: MainViewModel) {
 }
 }
 
+/** 참여 신청과 승인. 승인된 회원만 할 일과 자료를 고칠 수 있습니다. */
+@Composable
+private fun ProjectMembersCard(
+    access: ProjectAccess, owns: Boolean, myUid: String,
+    onJoin: (Boolean) -> Unit, onAnswer: (String, String?) -> Unit, onRemove: (String) -> Unit
+) {
+    @Composable
+    fun line(text: String, vararg actions: Pair<String, () -> Unit>) = Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, color = SpaceText, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        actions.forEach { (label, act) -> TextButton(onClick = act) { Text(label, color = NeonCyan, fontSize = 12.sp) } }
+    }
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        if (owns) {
+            access.requests.forEach { (uid, name) -> line("🙋 $name 님이 참여를 신청했어요.", "승인" to { onAnswer(uid, name) }, "거절" to { onAnswer(uid, null) }) }
+            access.members.forEach { (uid, name) -> line("🤝 $name", "내보내기" to { onRemove(uid) }) }
+        } else when (myUid) {
+            in access.members -> line("🤝 이 모둠의 모둠원이에요.", "나가기" to { onRemove(myUid) })
+            in access.requests -> line("⏳ 승인을 기다리는 중이에요.", "신청 취소" to { onJoin(false) })
+            else -> line("모둠원만 할 일을 고칠 수 있어요.", "참여 신청" to { onJoin(true) })
+        }
+    }
+}
+
 @Composable
 fun TasksSubTab(
+    canEdit: Boolean,
     tasks: List<ProjectTaskEntity>,
     groupMembers: List<String>,
     onAddTaskClick: () -> Unit,
@@ -457,7 +494,7 @@ fun TasksSubTab(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("📋 역할 분담 및 과제 목록", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SpaceText)
-            Button(
+            if (canEdit) Button(
                 onClick = onAddTaskClick,
                 colors = ButtonDefaults.buttonColors(containerColor = NeonPurple, contentColor = Color.White),
                 shape = RoundedCornerShape(8.dp),
@@ -518,6 +555,7 @@ fun TasksSubTab(
             ) {
                 filteredTasks.forEach { task ->
                     TaskCard(
+                        canEdit = canEdit,
                         task = task,
                         onUpdateStatus = { newStatus -> onUpdateStatus(task, newStatus) },
                         onDelete = { onDeleteTask(task) }
@@ -530,6 +568,7 @@ fun TasksSubTab(
 
 @Composable
 fun TaskCard(
+    canEdit: Boolean,
     task: ProjectTaskEntity,
     onUpdateStatus: (String) -> Unit,
     onDelete: () -> Unit
@@ -588,7 +627,7 @@ fun TaskCard(
                     )
                 }
 
-                IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
+                if (canEdit) IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
                     Icon(Icons.Default.Close, contentDescription = "Delete", tint = SpaceTextSoft, modifier = Modifier.size(16.dp))
                 }
             }
@@ -623,7 +662,7 @@ fun TaskCard(
                             shape = RoundedCornerShape(12.dp),
                             color = if (isCurr) statusColor.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.05f),
                             border = androidx.compose.foundation.BorderStroke(1.dp, if (isCurr) statusColor else Color.Transparent),
-                            modifier = Modifier.clickable { onUpdateStatus(st) }
+                            modifier = Modifier.clickable(enabled = canEdit) { onUpdateStatus(st) }
                         ) {
                             Text(
                                 text = st,
@@ -766,6 +805,7 @@ fun ScheduleSubTab(
 
 @Composable
 fun ResourcesSubTab(
+    canEdit: Boolean,
     resources: List<ProjectResourceEntity>,
     onAddResourceClick: () -> Unit,
     onDeleteResource: (ProjectResourceEntity) -> Unit
@@ -779,7 +819,7 @@ fun ResourcesSubTab(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("📂 자료 & 링크 공유함", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SpaceText)
-            Button(
+            if (canEdit) Button(
                 onClick = onAddResourceClick,
                 colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = Color.Black),
                 shape = RoundedCornerShape(8.dp),
@@ -845,7 +885,7 @@ fun ResourcesSubTab(
                                     )
                                 }
 
-                                IconButton(onClick = { onDeleteResource(res) }, modifier = Modifier.size(24.dp)) {
+                                if (canEdit) IconButton(onClick = { onDeleteResource(res) }, modifier = Modifier.size(24.dp)) {
                                     Icon(Icons.Default.Close, contentDescription = "Delete", tint = SpaceTextSoft, modifier = Modifier.size(16.dp))
                                 }
                             }

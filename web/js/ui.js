@@ -67,9 +67,12 @@ export function ymd(d = new Date()) { return `${d.getFullYear()}-${String(d.getM
 // 실시간 갱신이 입력 중인 글을 지우지 않게, 쓰던 내용이 있으면 저장하거나 비울 때까지 기다립니다.
 export function live(slot) {
   let waiting = null;
-  const dirty = () => [...slot.querySelectorAll('form input, form textarea')].some((x) => x.value !== x.defaultValue);
-  const flush = () => { if (waiting && !dirty()) { const f = waiting; waiting = null; f(); } };
-  slot.addEventListener('reset', () => setTimeout(flush));
+  const picked = new WeakMap(); // 선택창은 처음 값을 기억해 두고 비교합니다.
+  const remember = () => slot.querySelectorAll('form select').forEach((x) => picked.set(x, x.value));
+  const dirty = () => [...slot.querySelectorAll('form input, form textarea')].some((x) => x.value !== x.defaultValue)
+    || [...slot.querySelectorAll('form select')].some((x) => picked.has(x) && x.value !== picked.get(x));
+  const flush = () => { if (waiting && !dirty()) { const f = waiting; waiting = null; f(); remember(); } };
+  slot.addEventListener('reset', (e) => setTimeout(() => { e.target.querySelectorAll('select').forEach((x) => picked.set(x, x.value)); flush(); }));
   slot.addEventListener('input', flush);
   return (draw) => { waiting = draw; flush(); };
 }

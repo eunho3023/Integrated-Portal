@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import org.json.JSONObject
@@ -470,19 +471,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val id = System.currentTimeMillis()
             val newRental = RentalEntity(id, schoolId, grade, classNum, num, name, item, rentDate, returnDate, "대여중")
-            repository.insertRental(newRental)
-            showToast("📦 $name 학생 대여 등록 완료.")
+            saveRental("📦 $name 학생 대여 등록 완료.", "❌ 남은 물품이 없거나 대여할 권한이 없어요.") { repository.rent(newRental) }
         }
     }
 
     fun returnRental(rental: RentalEntity) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         viewModelScope.launch {
-            val updated = rental.copy(status = "반납완료")
-            repository.insertRental(updated)
-            showToast("🔄 ${rental.name} 학생 반납 완료.")
+            val stockExists = itemStocks.value.any { it.itemName == rental.item }
+            saveRental("🔄 ${rental.name} 학생 반납 완료.", "❌ 이미 반납했거나 반납할 권한이 없어요.") { repository.returnRental(rental, stockExists) }
         }
     }
+
+    /** 재고는 서버가 확인하므로 답을 받은 뒤에 알립니다. */
+    private suspend fun saveRental(done: String, refused: String, work: suspend () -> Unit) {
+        if (!isFirebaseConnected) { showToast("⚠️ 대여와 반납은 인터넷에 연결된 뒤 할 수 있어요."); return }
+        try {
+            showToast(if (withTimeoutOrNull(10_000) { work(); true } == true) done else "⏳ 연결이 느려요. 대여 기록에서 저장됐는지 확인해 주세요.")
+        } catch (e: com.google.firebase.database.DatabaseException) {
+            Log.w("MainViewModel", "대여 저장 실패", e)
+            showToast(refused)
+        }
+    }
+
+    private fun rentedCount(itemName: String) = rentals.value.count { it.item == itemName && it.status == "대여중" }
 
     fun addStockItem(name: String, totalQty: Int) {
         if (!allow(isLeaderUp(), "반장·실장")) return
@@ -502,6 +514,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
+            if (rentedCount(itemName) > 0) { showToast("⚠️ 빌려준 물품이 있어요. 모두 반납받은 뒤 삭제해 주세요."); return@launch }
             val stock = ItemStockEntity("$schoolId-$itemName", schoolId, itemName, 0)
             repository.deleteItemStock(stock)
             showToast("🗑 '$itemName' 물품이 삭제되었습니다.")
@@ -512,7 +525,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
-            repository.clearRentals(schoolId, rentals.value.map { it.id })
+            repository.clearRentals(schoolId, rentals.value.map { it.id }, itemStocks.value)
             showToast("⚠️ 모든 대여 기록이 삭제되었습니다.")
         }
     }
@@ -521,6 +534,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
+            if (newQty < rentedCount(itemName)) { showToast("⚠️ 지금 ${rentedCount(itemName)}개를 빌려줬어요. 그보다 적게 줄일 수 없어요."); return@launch }
             val stock = ItemStockEntity("$schoolId-$itemName", schoolId, itemName, newQty)
             repository.insertItemStock(stock)
             showToast("⚙️ $itemName 총 보유수량이 ${newQty}개로 변경되었습니다.")
@@ -857,6 +871,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun castVote(vote: VoteEntity, optionIndex: Int) {
         val me = currentUser ?: return
+        if (!canVote(vote)) { showToast("🔒 ${vote.grade}학년 ${vote.classNum}반만 참여하는 투표예요."); return }
         if (hasVoted(vote)) {
             showToast("❌ 이미 참여하신 투표입니다.")
             return
@@ -864,6 +879,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repository.castVote(vote, optionIndex, me.uid)
         showToast("🗳️ 투표했습니다.")
     }
+
+    /** 학년이 비어 있으면 학교 전체 투표입니다. */
+    fun canVote(vote: VoteEntity): Boolean = vote.grade.isEmpty() || (vote.grade == currentUser?.grade && vote.classNum == currentUser?.classNum)
 
     fun hasVoted(vote: VoteEntity): Boolean = vote.votersData.split(",").contains(currentUser?.uid)
 
@@ -1563,9 +1581,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    val projectAccess: StateFlow<Map<Long, ProjectAccess>> get() = firestoreSyncManager.projectAccess
+    fun ownsProject(id: Long): Boolean = isTeacher() || (currentUser != null && projectAccess.value[id]?.ownerUid == currentUser?.uid)
+    fun canEditProject(id: Long): Boolean = ownsProject(id) || projectAccess.value[id]?.members?.containsKey(currentUser?.uid) == true
+    private fun allowProject(id: Long): Boolean {
+        if (!canEditProject(id)) showToast("🔒 모둠원만 할 수 있어요. 먼저 참여를 신청해 주세요.")
+        return canEditProject(id)
+    }
+    fun requestJoinProject(group: ProjectGroupEntity, join: Boolean) {
+        val me = currentUser ?: return
+        repository.requestJoin(group, me.uid, if (join) me.displayName else null)
+        showToast(if (join) "🙋 참여를 신청했어요. 만든 사람이 승인하면 할 일을 고칠 수 있어요." else "신청을 취소했어요.")
+    }
+    fun answerJoinRequest(group: ProjectGroupEntity, uid: String, name: String?) {
+        if (ownsProject(group.id)) repository.answerJoin(group, uid, name)
+    }
+    fun removeProjectMember(group: ProjectGroupEntity, uid: String) {
+        if (ownsProject(group.id) || uid == currentUser?.uid) repository.removeProjectMember(group, uid)
+    }
+
     fun deleteProjectGroup(group: ProjectGroupEntity) {
+        if (!ownsProject(group.id)) { showToast("🔒 만든 사람이나 교사만 삭제할 수 있어요."); return }
         viewModelScope.launch {
-            repository.deleteProjectGroup(group)
+            repository.deleteProjectGroup(group, mapOf(
+                "project_tasks" to projectTasks.value.filter { it.projectId == group.id }.map { it.id },
+                "project_resources" to projectResources.value.filter { it.projectId == group.id }.map { it.id },
+                "project_evaluations" to projectEvaluations.value.filter { it.projectId == group.id }.map { it.id }
+            ))
             if (selectedProjectId == group.id) {
                 selectedProjectId = null
             }
@@ -1582,6 +1624,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         contributionWeight: Int
     ) {
         val schoolId = currentUser?.schoolId ?: return
+        if (!allowProject(projectId)) return
         val newTask = ProjectTaskEntity(
             id = System.currentTimeMillis(),
             projectId = projectId,
@@ -1600,6 +1643,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateProjectTaskStatus(task: ProjectTaskEntity, newStatus: String) {
+        if (!allowProject(task.projectId)) return
         val updatedTask = task.copy(status = newStatus)
         viewModelScope.launch {
             repository.insertProjectTask(updatedTask)
@@ -1613,6 +1657,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteProjectTask(task: ProjectTaskEntity) {
+        if (!allowProject(task.projectId)) return
         viewModelScope.launch {
             repository.deleteProjectTask(task)
             showToast("할일 항목이 삭제되었습니다.")
@@ -1627,6 +1672,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val schoolId = currentUser?.schoolId ?: return
         val uploader = currentUser?.displayName ?: "팀원"
+        if (!allowProject(projectId)) return
         val newResource = ProjectResourceEntity(
             id = System.currentTimeMillis(),
             projectId = projectId,
@@ -1644,6 +1690,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteProjectResource(resource: ProjectResourceEntity) {
+        if (!allowProject(resource.projectId)) return
         viewModelScope.launch {
             repository.deleteProjectResource(resource)
             showToast("공유 자료가 삭제되었습니다.")
@@ -1660,6 +1707,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val schoolId = currentUser?.schoolId ?: return
         val evaluator = currentUser?.displayName ?: "익명"
+        if (!allowProject(projectId)) return
         val eval = ProjectEvaluationEntity(
             id = System.currentTimeMillis(),
             projectId = projectId,
