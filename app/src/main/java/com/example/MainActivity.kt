@@ -114,7 +114,7 @@ fun AppScaffold() {
         AlertDialog(
             onDismissRequest = { showExitAppDialog = false },
             title = { Text("🚪 앱 종료 확인", color = NeonCyan, fontWeight = FontWeight.Bold) },
-            text = { Text("스마트 학급 알리미 앱을 종료하시겠습니까?", color = SpaceText) },
+            text = { Text("스쿨노트 앱을 종료하시겠습니까?", color = SpaceText) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -316,7 +316,7 @@ fun AppScaffold() {
 
                         Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
-                                text = "🏫 통합 교육행정 포털",
+                                text = "🏫 스쿨노트",
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,

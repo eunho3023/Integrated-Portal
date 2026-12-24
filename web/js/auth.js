@@ -26,7 +26,7 @@ export function authPage() {
       reset: () => card('비밀번호 재설정', form([email], '재설정 메일 받기', (d) => sendPasswordResetEmail(auth, d.email), { done: '가입된 이메일이면 재설정 메일이 도착해요.' }),
         h('div', { cls: 'row' }, btn('로그인으로 돌아가기', () => show('login'), { cls: 'small' }))),
     };
-    box.replaceChildren(h('h1', {}, '통합 관리 시스템'), views[mode]());
+    box.replaceChildren(h('h1', {}, '스쿨노트'), views[mode]());
   };
   show('login');
   return box;
