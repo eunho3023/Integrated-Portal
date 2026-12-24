@@ -91,6 +91,8 @@ fun AppScaffold() {
     var showExitAppDialog by remember { mutableStateOf(false) }
     var showApkDownloadInfoDialog by remember { mutableStateOf(false) }
 
+    AppUpdateDialog()
+
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
 
@@ -230,6 +232,7 @@ fun AppScaffold() {
                             )
                         }
                     }
+                    AppVersionButton()
                 }
             }
         }
