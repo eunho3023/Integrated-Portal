@@ -19,3 +19,7 @@ local.properties
 debug.keystore
 debug.keystore.base64
 .build-outputs/
+
+node_modules/
+*-debug.log
+.firebase/

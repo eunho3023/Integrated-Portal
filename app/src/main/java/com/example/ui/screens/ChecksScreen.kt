@@ -52,7 +52,6 @@ fun UniformCheckTab(viewModel: MainViewModel) {
     val roster by viewModel.rosterNames.collectAsState()
     val context = LocalContext.current
 
-    var pwText by remember { mutableStateOf("") }
     var selectedGradeLocal by remember { mutableStateOf(viewModel.selectedGrade) }
     var selectedClassLocal by remember { mutableStateOf(viewModel.selectedClass) }
 
@@ -70,41 +69,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Unlock Panel
         if (!viewModel.uniformUnlocked) {
-            GlassmorphicCard(accentColor = NeonAmber) {
-                Text("🧥 학생회 및 교사 전용 메뉴", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("교복 착용 상태를 점검하고 명렬표를 등록하려면 전용 확인번호가 필요합니다.", color = SpaceTextSoft, fontSize = 12.sp)
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = pwText,
-                        onValueChange = { pwText = it },
-                        placeholder = { Text("확인 번호 입력") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = TextFieldDefaults.colors(focusedContainerColor = PanelSolid, unfocusedContainerColor = PanelSolid, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = {
-                            if (pwText == viewModel.STAFF_PASSWORD || pwText == viewModel.ADMIN_PASSWORD) {
-                                viewModel.uniformUnlocked = true
-                                pwText = ""
-                                viewModel.showToast("🔓 교복 점검 메뉴 권한이 활성화되었습니다.")
-                            } else {
-                                viewModel.showToast("❌ 비밀번호가 올바르지 않습니다.")
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonAmber),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("해제", fontWeight = FontWeight.Bold, color = Color.Black)
-                    }
-                }
-            }
+            NoPermissionCard("교복 점검", "반장·실장", NeonAmber)
         } else {
             // Main Controls
             GlassmorphicCard(accentColor = NeonAmber) {
@@ -114,9 +79,6 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("📋 학급 점검 설정", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    IconButton(onClick = { viewModel.uniformUnlocked = false }) {
-                        Icon(Icons.Default.LockOpen, contentDescription = null, tint = NeonAmber)
-                    }
                 }
 
                 Row(
@@ -401,7 +363,6 @@ fun UniformCheckTab(viewModel: MainViewModel) {
 @Composable
 fun AttendanceCheckTab(viewModel: MainViewModel) {
     val attendances by viewModel.attendances.collectAsState()
-    var pwText by remember { mutableStateOf("") }
     var selectedGradeLocal by remember { mutableStateOf(viewModel.attendSelectedGrade) }
     var selectedClassLocal by remember { mutableStateOf(viewModel.attendSelectedClass) }
 
@@ -417,41 +378,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Unlock Panel
         if (!viewModel.attendUnlocked) {
-            GlassmorphicCard(accentColor = NeonGreen) {
-                Text("📝 교사 전용 출결 관리", color = NeonGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("학생들의 출석, 지각, 결석 상태를 체크하려면 비밀번호가 필요합니다.", color = SpaceTextSoft, fontSize = 12.sp)
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = pwText,
-                        onValueChange = { pwText = it },
-                        placeholder = { Text("확인 번호 입력") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = TextFieldDefaults.colors(focusedContainerColor = PanelSolid, unfocusedContainerColor = PanelSolid, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = {
-                            if (pwText == viewModel.STAFF_PASSWORD || pwText == viewModel.ADMIN_PASSWORD) {
-                                viewModel.attendUnlocked = true
-                                pwText = ""
-                                viewModel.showToast("🔓 출결 관리 권한이 활성화되었습니다.")
-                            } else {
-                                viewModel.showToast("❌ 비밀번호가 올바르지 않습니다.")
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonGreen),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("해제", fontWeight = FontWeight.Bold, color = Color.Black)
-                    }
-                }
-            }
+            NoPermissionCard("출결 관리", "반장·실장", NeonGreen)
         } else {
             // Main Controls
             GlassmorphicCard(accentColor = NeonGreen) {
@@ -461,9 +388,6 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("📋 학급 출결 설정", color = NeonGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    IconButton(onClick = { viewModel.attendUnlocked = false }) {
-                        Icon(Icons.Default.LockOpen, contentDescription = null, tint = NeonGreen)
-                    }
                 }
 
                 Row(
@@ -638,7 +562,6 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
 @Composable
 fun MeritCheckTab(viewModel: MainViewModel) {
     val meritLogs by viewModel.meritLogs.collectAsState()
-    var pwText by remember { mutableStateOf("") }
 
     var logGrade by remember { mutableStateOf("1학년") }
     var logClass by remember { mutableStateOf("1반") }
@@ -742,50 +665,7 @@ fun MeritCheckTab(viewModel: MainViewModel) {
 
         // Pinned Lock for teacher log entry
         if (!viewModel.meritUnlocked) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        // Open quick dialog or simple prompt
-                    }
-                    .border(1.dp, NeonPurple.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                    .background(NeonPurple.copy(alpha = 0.05f))
-                    .padding(14.dp)
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    Text("🔒 상벌점 등록은 교사 전용 권한입니다.", color = NeonPurple, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.widthIn(max = 280.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = pwText,
-                            onValueChange = { pwText = it },
-                            placeholder = { Text("교사 패스코드") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            colors = TextFieldDefaults.colors(focusedContainerColor = PanelSolid, unfocusedContainerColor = PanelSolid, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText),
-                            modifier = Modifier.height(48.dp).weight(1.2f)
-                        )
-                        Button(
-                            onClick = {
-                                if (pwText == viewModel.ADMIN_PASSWORD) {
-                                    viewModel.meritUnlocked = true
-                                    pwText = ""
-                                    viewModel.showToast("🔓 상벌점 기록 권한이 해제되었습니다.")
-                                } else {
-                                    viewModel.showToast("❌ 비밀번호 오류.")
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonPurple),
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Text("확인", fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
+            NoPermissionCard("상벌점 등록", "교사", NeonPurple)
         } else {
             // Teacher input form
             GlassmorphicCard(accentColor = NeonPurple) {
@@ -795,9 +675,6 @@ fun MeritCheckTab(viewModel: MainViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("⭐ 상벌점 가감 등록", color = NeonPurple, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    IconButton(onClick = { viewModel.meritUnlocked = false }) {
-                        Icon(Icons.Default.LockOpen, contentDescription = null, tint = NeonPurple)
-                    }
                 }
 
                 Row(

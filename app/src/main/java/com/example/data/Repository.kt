@@ -1,13 +1,14 @@
 package com.example.data
 
 import android.util.Log
-import com.google.firebase.database.FirebaseDatabase
+import com.google.android.gms.tasks.Task
+import com.google.firebase.database.ServerValue
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import com.google.android.gms.tasks.Task
-import com.google.firebase.database.DataSnapshot
 
 suspend fun <T> Task<T>?.awaitTask(): T? = if (this == null) null else suspendCancellableCoroutine { continuation ->
     addOnCompleteListener { task ->
@@ -19,802 +20,184 @@ suspend fun <T> Task<T>?.awaitTask(): T? = if (this == null) null else suspendCa
     }
 }
 
+/**
+ * 로컬 DB에 먼저 반영하고 서버로 보냅니다. 서버가 거절하면 FirestoreSyncManager 가 서버 내용으로 되돌리고,
+ * [failures] 로 알립니다. 인터넷이 없을 때는 보관했다가 연결되면 보내므로 완료를 기다리지 않습니다.
+ */
 class AppRepository(private val appDao: AppDao) {
-    private val db = try {
-        FirebaseDatabase.getInstance("https://integrated-portal-ea306-default-rtdb.firebaseio.com/")
-    } catch (e: Exception) {
-        Log.e("RealtimeDBSync", "Firebase Database initialization failed", e)
-        null
-    }
-    private val ref get() = db?.reference
+    private val _failures = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val failures = _failures.asSharedFlow()
 
-    private fun mapSnapshotToUser(snapshot: DataSnapshot): UserEntity {
-        val uid = snapshot.key ?: ""
-        val username = snapshot.child("username").value?.toString() ?: ""
-        val displayName = snapshot.child("displayName").value?.toString() ?: ""
-        val role = snapshot.child("role").value?.toString() ?: ""
-        val schoolId = snapshot.child("schoolId").value?.toString() ?: ""
-        val createdAt = snapshot.child("createdAt").value?.toString()?.toLongOrNull() ?: System.currentTimeMillis()
-        val phoneNumber = snapshot.child("phoneNumber").value?.toString() ?: ""
-        val password = snapshot.child("password").value?.toString() ?: ""
-        val grade = snapshot.child("grade").value?.toString() ?: "1"
-        val classNum = snapshot.child("classNum").value?.toString() ?: "1"
-        val num = snapshot.child("num").value?.toString() ?: "1"
-        return UserEntity(uid, username, displayName, role, schoolId, createdAt, phoneNumber, password, grade, classNum, num)
-    }
-
-    private fun mapSnapshotToSchool(snapshot: DataSnapshot): SchoolEntity {
-        val schoolId = snapshot.key ?: ""
-        val name = snapshot.child("name").value?.toString() ?: ""
-        val inviteCode = snapshot.child("inviteCode").value?.toString() ?: ""
-        val createdAt = snapshot.child("createdAt").value?.toString()?.toLongOrNull() ?: System.currentTimeMillis()
-        return SchoolEntity(schoolId, name, inviteCode, createdAt)
-    }
-
-    private fun mapSnapshotToInviteCode(snapshot: DataSnapshot): InviteCodeEntity {
-        val inviteCode = snapshot.key ?: ""
-        val schoolId = snapshot.child("schoolId").value?.toString() ?: ""
-        return InviteCodeEntity(inviteCode, schoolId)
-    }
-
-    // Users
-    suspend fun getUserById(uid: String): UserEntity? {
-        val local = appDao.getUserById(uid)
-        if (local != null) return local
+    private fun send(path: String, changes: Map<String, Any?>) {
+        if (changes.isEmpty()) return
         try {
-            val snapshot = ref?.child("users")?.child(uid)?.get()?.awaitTask()
-            if (snapshot != null && snapshot.exists()) {
-                val user = mapSnapshotToUser(snapshot)
-                appDao.insertUser(user)
-                return user
+            val target = if (path.isEmpty()) Fb.root else Fb.root.child(path)
+            target.updateChildren(changes).addOnFailureListener {
+                Log.w(TAG, "서버 저장 실패: ${path.substringBefore('/')}", it)
+                _failures.tryEmit("⚠️ 서버에 저장하지 못했어요. 권한을 확인해 주세요.")
             }
         } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error getting user by ID from Firebase", e)
+            Log.w(TAG, "서버 저장 실패: ${path.substringBefore('/')}", e)
+            _failures.tryEmit("⚠️ 저장할 수 없는 글자(. # $ [ ] /)가 들어 있어요.")
         }
-        return null
     }
 
-    suspend fun getUserByUsername(username: String): UserEntity? {
-        val cleanUsername = username.trim()
-        if (cleanUsername.isEmpty()) return null
+    private fun put(path: String, schoolId: String, id: Any, value: Any?) = send("$path/$schoolId", mapOf(id.toString() to value))
+    private fun remove(path: String, schoolId: String, ids: List<Any>) = send("$path/$schoolId", ids.associate { it.toString() to null })
 
-        try {
-            val local = appDao.getUserByUsername(cleanUsername)
-            if (local != null) return local
-        } catch (e: Exception) {
-            Log.e("Repository", "Local DB error getting user by username", e)
-        }
-
-        try {
-            val snapshot = ref?.child("users")
-                ?.orderByChild("username")
-                ?.equalTo(cleanUsername)
-                ?.get()
-                ?.awaitTask()
-            if (snapshot != null && snapshot.exists() && snapshot.hasChildren()) {
-                val child = snapshot.children.firstOrNull()
-                if (child != null) {
-                    val user = mapSnapshotToUser(child)
-                    try { appDao.insertUser(user) } catch (_: Exception) {}
-                    if (user.schoolId.isNotEmpty()) {
-                        getSchoolById(user.schoolId)
-                    }
-                    return user
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error getting user by username query from Firebase", e)
-        }
-
-        try {
-            val allUsersSnapshot = ref?.child("users")?.get()?.awaitTask()
-            if (allUsersSnapshot != null && allUsersSnapshot.exists()) {
-                for (child in allUsersSnapshot.children) {
-                    val user = mapSnapshotToUser(child)
-                    if (user.username.trim().equals(cleanUsername, ignoreCase = true)) {
-                        try { appDao.insertUser(user) } catch (_: Exception) {}
-                        if (user.schoolId.isNotEmpty()) {
-                            getSchoolById(user.schoolId)
-                        }
-                        return user
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error getting user by username full scan from Firebase", e)
-        }
-
-        return null
-    }
-
-    suspend fun getUserByPhoneAndName(displayName: String, phoneNumber: String): UserEntity? {
-        try {
-            val local = appDao.getUserByPhoneAndName(displayName, phoneNumber)
-            if (local != null) return local
-        } catch (e: Exception) {
-            Log.e("Repository", "Local DB error getting user by phone and name", e)
-        }
-        try {
-            val snapshot = ref?.child("users")
-                ?.orderByChild("displayName")
-                ?.equalTo(displayName)
-                ?.get()
-                ?.awaitTask()
-            if (snapshot != null && snapshot.exists() && snapshot.hasChildren()) {
-                for (child in snapshot.children) {
-                    val user = mapSnapshotToUser(child)
-                    if (user.phoneNumber == phoneNumber) {
-                        appDao.insertUser(user)
-                        if (user.schoolId.isNotEmpty()) {
-                            getSchoolById(user.schoolId)
-                        }
-                        return user
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error getting user by phone and name", e)
-        }
-        return null
-    }
-
-    suspend fun getUserByUsernamePhoneAndName(username: String, displayName: String, phoneNumber: String): UserEntity? {
-        val local = appDao.getUserByUsernamePhoneAndName(username, displayName, phoneNumber)
-        if (local != null) return local
-        try {
-            val snapshot = ref?.child("users")
-                ?.orderByChild("username")
-                ?.equalTo(username)
-                ?.get()
-                ?.awaitTask()
-            if (snapshot != null && snapshot.exists() && snapshot.hasChildren()) {
-                val child = snapshot.children.firstOrNull()
-                if (child != null) {
-                    val user = mapSnapshotToUser(child)
-                    if (user.displayName == displayName && user.phoneNumber == phoneNumber) {
-                        appDao.insertUser(user)
-                        if (user.schoolId.isNotEmpty()) {
-                            getSchoolById(user.schoolId)
-                        }
-                        return user
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error getting user by username phone and name", e)
-        }
-        return null
-    }
-    
+    // 회원·친구
     fun getAllUsersFlow(): Flow<List<UserEntity>> = appDao.getAllUsersFlow()
+    /** 예전 버전이 폰에 평문으로 남긴 비밀번호를 지웁니다. */
+    suspend fun erasePasswords() = appDao.erasePasswords()
 
-    suspend fun insertUser(user: UserEntity) {
-        appDao.insertUser(user)
-        try {
-            val userMap = mapOf(
-                "uid" to user.uid,
-                "username" to user.username,
-                "displayName" to user.displayName,
-                "role" to user.role,
-                "schoolId" to user.schoolId,
-                "createdAt" to user.createdAt,
-                "phoneNumber" to user.phoneNumber,
-                "password" to user.password
-            )
-            ref?.child("users")?.child(user.uid)?.setValue(userMap)?.awaitTask()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting user", e)
-        }
-    }
-    
-    suspend fun deleteUser(user: UserEntity) {
-        appDao.deleteUser(user)
-        try {
-            ref?.child("users")?.child(user.uid)?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting user", e)
-        }
-    }
-
-    // Schools
-    suspend fun getSchoolById(schoolId: String): SchoolEntity? {
-        val local = appDao.getSchoolById(schoolId)
-        if (local != null) return local
-        try {
-            val snapshot = ref?.child("schools")?.child(schoolId)?.get()?.awaitTask()
-            if (snapshot != null && snapshot.exists()) {
-                val school = mapSnapshotToSchool(snapshot)
-                appDao.insertSchool(school)
-                return school
-            }
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error getting school by ID from Firebase", e)
-        }
-        return null
-    }
-    
-    suspend fun insertSchool(school: SchoolEntity) {
-        appDao.insertSchool(school)
-        try {
-            val schoolMap = mapOf(
-                "schoolId" to school.schoolId,
-                "name" to school.name,
-                "inviteCode" to school.inviteCode,
-                "createdAt" to school.createdAt
-            )
-            ref?.child("schools")?.child(school.schoolId)?.setValue(schoolMap)?.awaitTask()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting school", e)
-        }
-    }
-    
-    suspend fun getSchoolByInviteCode(inviteCode: String): SchoolEntity? {
-        val local = appDao.getSchoolByInviteCode(inviteCode)
-        if (local != null) return local
-        try {
-            val snapshot = ref?.child("schools")
-                ?.orderByChild("inviteCode")
-                ?.equalTo(inviteCode)
-                ?.get()
-                ?.awaitTask()
-            if (snapshot != null && snapshot.exists() && snapshot.hasChildren()) {
-                val child = snapshot.children.firstOrNull()
-                if (child != null) {
-                    val school = mapSnapshotToSchool(child)
-                    appDao.insertSchool(school)
-                    return school
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error getting school by invite code from Firebase", e)
-        }
-        return null
-    }
-    fun getAllSchoolsFlow(): Flow<List<SchoolEntity>> = appDao.getAllSchoolsFlow()
-
-    // Rentals
-    fun getRentalsFlow(schoolId: String): Flow<List<RentalEntity>> = appDao.getRentalsFlow(schoolId)
-    
-    suspend fun insertRental(rental: RentalEntity) {
-        appDao.insertRental(rental)
-        try {
-            ref?.child("rentals")?.child(rental.schoolId)?.child(rental.id.toString())?.setValue(rental)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting rental", e)
-        }
-    }
-    
-    suspend fun deleteRental(rental: RentalEntity) {
-        appDao.deleteRental(rental)
-        try {
-            ref?.child("rentals")?.child(rental.schoolId)?.child(rental.id.toString())?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting rental", e)
-        }
-    }
-    
-    suspend fun clearRentals(schoolId: String) {
-        appDao.clearRentals(schoolId)
-        try {
-            ref?.child("rentals")?.child(schoolId)?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error clearing rentals", e)
-        }
-    }
-
-    // Suggestions
-    fun getSuggestionsFlow(schoolId: String): Flow<List<SuggestionEntity>> = appDao.getSuggestionsFlow(schoolId)
-    
-    suspend fun insertSuggestion(suggestion: SuggestionEntity) {
-        appDao.insertSuggestion(suggestion)
-        try {
-            ref?.child("suggestions")?.child(suggestion.schoolId)?.child(suggestion.id.toString())?.setValue(suggestion)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting suggestion", e)
-        }
-    }
-
-    suspend fun deleteSuggestion(suggestion: SuggestionEntity) {
-        appDao.deleteSuggestion(suggestion)
-        try {
-            ref?.child("suggestions")?.child(suggestion.schoolId)?.child(suggestion.id.toString())?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting suggestion", e)
-        }
-    }
-    
-    suspend fun clearSuggestions(schoolId: String) {
-        appDao.clearSuggestions(schoolId)
-        try {
-            ref?.child("suggestions")?.child(schoolId)?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error clearing suggestions", e)
-        }
-    }
-
-    // Roster names
-    fun getRosterNamesFlow(schoolId: String): Flow<List<RosterNameEntity>> = appDao.getRosterNamesFlow(schoolId)
-    
-    suspend fun insertRosterName(rosterName: RosterNameEntity) {
-        appDao.insertRosterName(rosterName)
-        try {
-            ref?.child("roster_names")?.child(rosterName.schoolId)?.child(rosterName.id)?.setValue(rosterName)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting roster name", e)
-        }
-    }
-    
-    suspend fun insertRosterNames(rosterNames: List<RosterNameEntity>) {
-        appDao.insertRosterNames(rosterNames)
-        try {
-            for (rosterName in rosterNames) {
-                ref?.child("roster_names")?.child(rosterName.schoolId)?.child(rosterName.id)?.setValue(rosterName)
-            }
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting roster names", e)
-        }
-    }
-
-    // Uniform checks
-    fun getUniformChecksFlow(schoolId: String): Flow<List<UniformCheckEntity>> = appDao.getUniformChecksFlow(schoolId)
-    
-    suspend fun insertUniformCheck(check: UniformCheckEntity) {
-        appDao.insertUniformCheck(check)
-        try {
-            ref?.child("uniform_checks")?.child(check.schoolId)?.child(check.id.toString())?.setValue(check)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting uniform check", e)
-        }
-    }
-    
-    suspend fun insertUniformChecks(checks: List<UniformCheckEntity>) {
-        appDao.insertUniformChecks(checks)
-        try {
-            for (check in checks) {
-                ref?.child("uniform_checks")?.child(check.schoolId)?.child(check.id.toString())?.setValue(check)
-            }
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting uniform checks", e)
-        }
-    }
-    
-    suspend fun clearUniformChecks(schoolId: String) {
-        appDao.clearUniformChecks(schoolId)
-        try {
-            ref?.child("uniform_checks")?.child(schoolId)?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error clearing uniform checks", e)
-        }
-    }
-    
-    suspend fun deleteUniformCheck(id: Long) {
-        val check = appDao.getUniformCheckById(id)
-        appDao.deleteUniformCheck(id)
-        if (check != null) {
-            try {
-                ref?.child("uniform_checks")?.child(check.schoolId)?.child(id.toString())?.removeValue()
-            } catch (e: Exception) {
-                Log.e("RealtimeDBSync", "Error deleting uniform check", e)
-            }
-        }
-    }
-
-    // Attendances
-    fun getAttendancesFlow(schoolId: String): Flow<List<AttendanceEntity>> = appDao.getAttendancesFlow(schoolId)
-    
-    suspend fun insertAttendance(attendance: AttendanceEntity) {
-        appDao.insertAttendance(attendance)
-        try {
-            ref?.child("attendances")?.child(attendance.schoolId)?.child(attendance.id.toString())?.setValue(attendance)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting attendance", e)
-        }
-    }
-    
-    suspend fun insertAttendances(attendances: List<AttendanceEntity>) {
-        appDao.insertAttendances(attendances)
-        try {
-            for (attendance in attendances) {
-                ref?.child("attendances")?.child(attendance.schoolId)?.child(attendance.id.toString())?.setValue(attendance)
-            }
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting attendances", e)
-        }
-    }
-    
-    suspend fun clearAttendances(schoolId: String) {
-        appDao.clearAttendances(schoolId)
-        try {
-            ref?.child("attendances")?.child(schoolId)?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error clearing attendances", e)
-        }
-    }
-    
-    suspend fun deleteAttendance(id: Long) {
-        val attendance = appDao.getAttendanceById(id)
-        appDao.deleteAttendance(id)
-        if (attendance != null) {
-            try {
-                ref?.child("attendances")?.child(attendance.schoolId)?.child(id.toString())?.removeValue()
-            } catch (e: Exception) {
-                Log.e("RealtimeDBSync", "Error deleting attendance", e)
-            }
-        }
-    }
-
-    // Merit logs
-    fun getMeritLogsFlow(schoolId: String): Flow<List<MeritLogEntity>> = appDao.getMeritLogsFlow(schoolId)
-    
-    suspend fun insertMeritLog(log: MeritLogEntity) {
-        appDao.insertMeritLog(log)
-        try {
-            ref?.child("merit_logs")?.child(log.schoolId)?.child(log.id.toString())?.setValue(log)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting merit log", e)
-        }
-    }
-    
-    suspend fun deleteMeritLog(log: MeritLogEntity) {
-        appDao.deleteMeritLog(log)
-        try {
-            ref?.child("merit_logs")?.child(log.schoolId)?.child(log.id.toString())?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting merit log", e)
-        }
-    }
-    
-    suspend fun clearMeritLogs(schoolId: String) {
-        appDao.clearMeritLogs(schoolId)
-        try {
-            ref?.child("merit_logs")?.child(schoolId)?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error clearing merit logs", e)
-        }
-    }
-
-    // Clean zones
-    fun getCleanZonesFlow(schoolId: String): Flow<List<CleanZoneEntity>> = appDao.getCleanZonesFlow(schoolId)
-    
-    suspend fun insertCleanZone(zone: CleanZoneEntity) {
-        appDao.insertCleanZone(zone)
-        try {
-            ref?.child("clean_zones")?.child(zone.schoolId)?.child(zone.id.toString())?.setValue(zone)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting clean zone", e)
-        }
-    }
-    
-    suspend fun deleteCleanZone(zone: CleanZoneEntity) {
-        appDao.deleteCleanZone(zone)
-        try {
-            ref?.child("clean_zones")?.child(zone.schoolId)?.child(zone.id.toString())?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting clean zone", e)
-        }
-    }
-    
-    suspend fun resetCleanZonesToday(schoolId: String) {
-        appDao.resetCleanZonesToday(schoolId)
-        try {
-            ref?.child("clean_zones")?.child(schoolId)?.get()?.addOnSuccessListener { snapshot ->
-                for (child in snapshot.children) {
-                    child.ref.child("doneDate").setValue("")
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error resetting clean zones", e)
-        }
-    }
-
-    // Funds
-    fun getFundsFlow(schoolId: String): Flow<List<FundEntity>> = appDao.getFundsFlow(schoolId)
-    
-    suspend fun insertFund(fund: FundEntity) {
-        appDao.insertFund(fund)
-        try {
-            ref?.child("funds")?.child(fund.schoolId)?.child(fund.id.toString())?.setValue(fund)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting fund", e)
-        }
-    }
-    
-    suspend fun deleteFund(fund: FundEntity) {
-        appDao.deleteFund(fund)
-        try {
-            ref?.child("funds")?.child(fund.schoolId)?.child(fund.id.toString())?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting fund", e)
-        }
-    }
-    
-    suspend fun clearFunds(schoolId: String) {
-        appDao.clearFunds(schoolId)
-        try {
-            ref?.child("funds")?.child(schoolId)?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error clearing funds", e)
-        }
-    }
-
-    // Votes
-    fun getVotesFlow(schoolId: String): Flow<List<VoteEntity>> = appDao.getVotesFlow(schoolId)
-    
-    suspend fun insertVote(vote: VoteEntity) {
-        appDao.insertVote(vote)
-        try {
-            ref?.child("votes")?.child(vote.schoolId)?.child(vote.id.toString())?.setValue(vote)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting vote", e)
-        }
-    }
-
-    // Lost items
-    fun getLostItemsFlow(schoolId: String): Flow<List<LostItemEntity>> = appDao.getLostItemsFlow(schoolId)
-    
-    suspend fun insertLostItem(item: LostItemEntity) {
-        appDao.insertLostItem(item)
-        try {
-            ref?.child("lost_items")?.child(item.schoolId)?.child(item.id.toString())?.setValue(item)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting lost item", e)
-        }
-    }
-    
-    suspend fun clearLostItems(schoolId: String) {
-        appDao.clearLostItems(schoolId)
-        try {
-            ref?.child("lost_items")?.child(schoolId)?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error clearing lost items", e)
-        }
-    }
-
-    // Item stocks
-    fun getItemStocksFlow(schoolId: String): Flow<List<ItemStockEntity>> = appDao.getItemStocksFlow(schoolId)
-    
-    suspend fun insertItemStock(stock: ItemStockEntity) {
-        appDao.insertItemStock(stock)
-        try {
-            ref?.child("item_stocks")?.child(stock.schoolId)?.child(stock.id)?.setValue(stock)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting item stock", e)
-        }
-    }
-    
-    suspend fun insertItemStocks(stocks: List<ItemStockEntity>) {
-        appDao.insertItemStocks(stocks)
-        try {
-            for (stock in stocks) {
-                ref?.child("item_stocks")?.child(stock.schoolId)?.child(stock.id)?.setValue(stock)
-            }
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting item stocks", e)
-        }
-    }
-    
-    suspend fun deleteItemStock(stock: ItemStockEntity) {
-        appDao.deleteItemStock(stock)
-        try {
-            ref?.child("item_stocks")?.child(stock.schoolId)?.child(stock.id)?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting item stock", e)
-        }
-    }
-
-    // Invite codes
-    suspend fun getInviteCode(inviteCode: String): InviteCodeEntity? {
-        val local = appDao.getInviteCode(inviteCode)
-        if (local != null) return local
-        try {
-            val snapshot = ref?.child("invite_codes")?.child(inviteCode)?.get()?.awaitTask()
-            if (snapshot != null && snapshot.exists()) {
-                val invite = mapSnapshotToInviteCode(snapshot)
-                appDao.insertInviteCode(invite)
-                if (invite.schoolId.isNotEmpty()) {
-                    getSchoolById(invite.schoolId)
-                }
-                return invite
-            }
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error getting invite code from Firebase", e)
-        }
-        return null
-    }
-    
-    suspend fun insertInviteCode(inviteCode: InviteCodeEntity) {
-        appDao.insertInviteCode(inviteCode)
-        try {
-            val inviteMap = mapOf(
-                "inviteCode" to inviteCode.inviteCode,
-                "schoolId" to inviteCode.schoolId
-            )
-            ref?.child("invite_codes")?.child(inviteCode.inviteCode)?.setValue(inviteMap)?.awaitTask()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting invite code", e)
-        }
-    }
-
-    // Wrong Answers (오답노트)
-    fun getWrongAnswersFlow(schoolId: String): Flow<List<WrongAnswerEntity>> = appDao.getWrongAnswersFlow(schoolId)
-
-    suspend fun insertWrongAnswer(item: WrongAnswerEntity) {
-        appDao.insertWrongAnswer(item)
-        try {
-            ref?.child("wrong_answers")?.child(item.schoolId)?.child(item.id.toString())?.setValue(item)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting wrong answer", e)
-        }
-    }
-
-    suspend fun deleteWrongAnswer(item: WrongAnswerEntity) {
-        appDao.deleteWrongAnswer(item)
-        try {
-            ref?.child("wrong_answers")?.child(item.schoolId)?.child(item.id.toString())?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting wrong answer", e)
-        }
-    }
-
-    // Questions (Q&A 서비스)
-    fun getQuestionsFlow(schoolId: String): Flow<List<QuestionEntity>> = appDao.getQuestionsFlow(schoolId)
-
-    suspend fun insertQuestion(item: QuestionEntity) {
-        appDao.insertQuestion(item)
-        try {
-            ref?.child("questions")?.child(item.schoolId)?.child(item.id.toString())?.setValue(item)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting question", e)
-        }
-    }
-
-    suspend fun deleteQuestion(item: QuestionEntity) {
-        appDao.deleteQuestion(item)
-        try {
-            ref?.child("questions")?.child(item.schoolId)?.child(item.id.toString())?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting question", e)
-        }
-    }
-
-    // Project Groups
-    fun getProjectGroupsFlow(schoolId: String): Flow<List<ProjectGroupEntity>> = appDao.getProjectGroupsFlow(schoolId)
-
-    suspend fun insertProjectGroup(group: ProjectGroupEntity) {
-        appDao.insertProjectGroup(group)
-        try {
-            ref?.child("project_groups")?.child(group.schoolId)?.child(group.id.toString())?.setValue(group)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting project group", e)
-        }
-    }
-
-    suspend fun deleteProjectGroup(group: ProjectGroupEntity) {
-        appDao.deleteProjectGroup(group)
-        try {
-            ref?.child("project_groups")?.child(group.schoolId)?.child(group.id.toString())?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting project group", e)
-        }
-    }
-
-    // Project Tasks
-    fun getProjectTasksFlow(schoolId: String): Flow<List<ProjectTaskEntity>> = appDao.getProjectTasksFlow(schoolId)
-
-    suspend fun insertProjectTask(task: ProjectTaskEntity) {
-        appDao.insertProjectTask(task)
-        try {
-            ref?.child("project_tasks")?.child(task.schoolId)?.child(task.id.toString())?.setValue(task)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting project task", e)
-        }
-    }
-
-    suspend fun deleteProjectTask(task: ProjectTaskEntity) {
-        appDao.deleteProjectTask(task)
-        try {
-            ref?.child("project_tasks")?.child(task.schoolId)?.child(task.id.toString())?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting project task", e)
-        }
-    }
-
-    // Project Resources
-    fun getProjectResourcesFlow(schoolId: String): Flow<List<ProjectResourceEntity>> = appDao.getProjectResourcesFlow(schoolId)
-
-    suspend fun insertProjectResource(resource: ProjectResourceEntity) {
-        appDao.insertProjectResource(resource)
-        try {
-            ref?.child("project_resources")?.child(resource.schoolId)?.child(resource.id.toString())?.setValue(resource)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting project resource", e)
-        }
-    }
-
-    suspend fun deleteProjectResource(resource: ProjectResourceEntity) {
-        appDao.deleteProjectResource(resource)
-        try {
-            ref?.child("project_resources")?.child(resource.schoolId)?.child(resource.id.toString())?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting project resource", e)
-        }
-    }
-
-    // Project Evaluations
-    fun getProjectEvaluationsFlow(schoolId: String): Flow<List<ProjectEvaluationEntity>> = appDao.getProjectEvaluationsFlow(schoolId)
-
-    suspend fun insertProjectEvaluation(evaluation: ProjectEvaluationEntity) {
-        appDao.insertProjectEvaluation(evaluation)
-        try {
-            ref?.child("project_evaluations")?.child(evaluation.schoolId)?.child(evaluation.id.toString())?.setValue(evaluation)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting project evaluation", e)
-        }
-    }
-
-    suspend fun deleteProjectEvaluation(evaluation: ProjectEvaluationEntity) {
-        appDao.deleteProjectEvaluation(evaluation)
-        try {
-            ref?.child("project_evaluations")?.child(evaluation.schoolId)?.child(evaluation.id.toString())?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting project evaluation", e)
-        }
-    }
-
-    // Timetables
-    fun getTimetableFlow(schoolId: String, grade: String, classNum: String): Flow<List<TimetableEntity>> =
-        appDao.getTimetableFlow(schoolId, grade, classNum)
-
-    suspend fun insertTimetable(timetable: TimetableEntity) {
-        appDao.insertTimetable(timetable)
-        try {
-            ref?.child("timetables")?.child(timetable.schoolId)?.child(timetable.id)?.setValue(timetable)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting timetable", e)
-        }
-    }
-
-    suspend fun insertTimetables(timetables: List<TimetableEntity>) {
-        appDao.insertTimetables(timetables)
-        try {
-            timetables.forEach { item ->
-                ref?.child("timetables")?.child(item.schoolId)?.child(item.id)?.setValue(item)
-            }
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error inserting timetables", e)
-        }
-    }
-
-    suspend fun deleteTimetable(timetable: TimetableEntity) {
-        appDao.deleteTimetable(timetable)
-        try {
-            ref?.child("timetables")?.child(timetable.schoolId)?.child(timetable.id)?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error deleting timetable", e)
-        }
-    }
-
-    // Friends
     fun getFriendsFlow(myUid: String): Flow<List<FriendEntity>> = appDao.getFriendsFlow(myUid)
-
     suspend fun addFriend(myUid: String, friendUid: String, friendName: String, friendPhone: String = "") {
-        val id = "$myUid-$friendUid"
-        val friend = FriendEntity(id, myUid, friendUid, friendName, friendPhone)
+        val friend = FriendEntity("$myUid-$friendUid", myUid, friendUid, friendName, friendPhone)
         appDao.insertFriend(friend)
-        try {
-            ref?.child("friends")?.child(myUid)?.child(friendUid)?.setValue(friend)
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error adding friend", e)
-        }
+        put("friends", myUid, friendUid, friend)
     }
-
     suspend fun removeFriend(myUid: String, friendUid: String) {
         appDao.deleteFriend(myUid, friendUid)
-        try {
-            ref?.child("friends")?.child(myUid)?.child(friendUid)?.removeValue()
-        } catch (e: Exception) {
-            Log.e("RealtimeDBSync", "Error removing friend", e)
-        }
+        remove("friends", myUid, listOf(friendUid))
     }
-}
 
+    // 대여
+    fun getRentalsFlow(schoolId: String): Flow<List<RentalEntity>> = appDao.getRentalsFlow(schoolId)
+    suspend fun insertRental(rental: RentalEntity) { appDao.insertRental(rental); put("rentals", rental.schoolId, rental.id, rental) }
+    suspend fun clearRentals(schoolId: String, ids: List<Long>) { appDao.clearRentals(schoolId); remove("rentals", schoolId, ids) }
+
+    fun getItemStocksFlow(schoolId: String): Flow<List<ItemStockEntity>> = appDao.getItemStocksFlow(schoolId)
+    suspend fun insertItemStock(stock: ItemStockEntity) { appDao.insertItemStock(stock); put("item_stocks", stock.schoolId, stock.id, stock) }
+    suspend fun deleteItemStock(stock: ItemStockEntity) { appDao.deleteItemStock(stock); remove("item_stocks", stock.schoolId, listOf(stock.id)) }
+
+    // 건의: 작성자는 본인만 읽을 수 있는 suggestion_authors 에만 남깁니다.
+    fun getSuggestionsFlow(schoolId: String): Flow<List<SuggestionEntity>> = appDao.getSuggestionsFlow(schoolId)
+    suspend fun addSuggestion(s: SuggestionEntity, uid: String) {
+        appDao.insertSuggestion(s)
+        send("", mapOf("suggestion_authors/${s.schoolId}/$uid/${s.id}" to true, "suggestions/${s.schoolId}/${s.id}" to s))
+    }
+    suspend fun answerSuggestion(s: SuggestionEntity) {
+        appDao.insertSuggestion(s)
+        send("suggestions/${s.schoolId}/${s.id}", mapOf("status" to s.status, "comment" to s.comment))
+    }
+    suspend fun deleteSuggestion(s: SuggestionEntity) { appDao.deleteSuggestion(s); remove("suggestions", s.schoolId, listOf(s.id)) }
+    suspend fun clearSuggestions(schoolId: String, ids: List<Long>) { appDao.clearSuggestions(schoolId); remove("suggestions", schoolId, ids) }
+
+    // 명단·교복·출결
+    fun getRosterNamesFlow(schoolId: String): Flow<List<RosterNameEntity>> = appDao.getRosterNamesFlow(schoolId)
+    suspend fun insertRosterNames(names: List<RosterNameEntity>) {
+        appDao.insertRosterNames(names)
+        names.groupBy { it.schoolId }.forEach { (school, list) -> send("roster_names/$school", list.associateBy { it.id }) }
+    }
+
+    fun getUniformChecksFlow(schoolId: String): Flow<List<UniformCheckEntity>> = appDao.getUniformChecksFlow(schoolId)
+    suspend fun insertUniformChecks(checks: List<UniformCheckEntity>) {
+        appDao.insertUniformChecks(checks)
+        checks.groupBy { it.schoolId }.forEach { (school, list) -> send("uniform_checks/$school", list.associateBy { it.id.toString() }) }
+    }
+    suspend fun clearUniformChecks(schoolId: String, ids: List<Long>) { appDao.clearUniformChecks(schoolId); remove("uniform_checks", schoolId, ids) }
+    suspend fun deleteUniformCheck(schoolId: String, id: Long) { appDao.deleteUniformCheck(id); remove("uniform_checks", schoolId, listOf(id)) }
+
+    fun getAttendancesFlow(schoolId: String): Flow<List<AttendanceEntity>> = appDao.getAttendancesFlow(schoolId)
+    suspend fun insertAttendances(list: List<AttendanceEntity>) {
+        appDao.insertAttendances(list)
+        list.groupBy { it.schoolId }.forEach { (school, rows) -> send("attendances/$school", rows.associateBy { it.id.toString() }) }
+    }
+    suspend fun clearAttendances(schoolId: String, ids: List<Long>) { appDao.clearAttendances(schoolId); remove("attendances", schoolId, ids) }
+    suspend fun deleteAttendance(schoolId: String, id: Long) { appDao.deleteAttendance(id); remove("attendances", schoolId, listOf(id)) }
+
+    // 상벌점
+    fun getMeritLogsFlow(schoolId: String): Flow<List<MeritLogEntity>> = appDao.getMeritLogsFlow(schoolId)
+    suspend fun insertMeritLog(log: MeritLogEntity) { appDao.insertMeritLog(log); put("merit_logs", log.schoolId, log.id, log) }
+    suspend fun deleteMeritLog(log: MeritLogEntity) { appDao.deleteMeritLog(log); remove("merit_logs", log.schoolId, listOf(log.id)) }
+    suspend fun clearMeritLogs(schoolId: String, ids: List<Long>) { appDao.clearMeritLogs(schoolId); remove("merit_logs", schoolId, ids) }
+
+    // 청소
+    fun getCleanZonesFlow(schoolId: String): Flow<List<CleanZoneEntity>> = appDao.getCleanZonesFlow(schoolId)
+    suspend fun insertCleanZone(zone: CleanZoneEntity) { appDao.insertCleanZone(zone); put("clean_zones", zone.schoolId, zone.id, zone) }
+    suspend fun setCleanZonesDone(zones: List<CleanZoneEntity>, doneDate: String) {
+        zones.forEach { appDao.insertCleanZone(it.copy(doneDate = doneDate)) }
+        zones.groupBy { it.schoolId }.forEach { (school, list) -> send("clean_zones/$school", list.associate { "${it.id}/doneDate" to doneDate }) }
+    }
+    suspend fun deleteCleanZone(zone: CleanZoneEntity) { appDao.deleteCleanZone(zone); remove("clean_zones", zone.schoolId, listOf(zone.id)) }
+
+    // 학급비
+    fun getFundsFlow(schoolId: String): Flow<List<FundEntity>> = appDao.getFundsFlow(schoolId)
+    suspend fun insertFund(fund: FundEntity) { appDao.insertFund(fund); put("funds", fund.schoolId, fund.id, fund) }
+    suspend fun deleteFund(fund: FundEntity) { appDao.deleteFund(fund); remove("funds", fund.schoolId, listOf(fund.id)) }
+    suspend fun clearFunds(schoolId: String, ids: List<Long>) { appDao.clearFunds(schoolId); remove("funds", schoolId, ids) }
+
+    // 투표: 서버가 한 사람 한 표를 확인하므로 표 수를 직접 계산해 보내지 않고 1씩 더합니다.
+    fun getVotesFlow(schoolId: String): Flow<List<VoteEntity>> = appDao.getVotesFlow(schoolId)
+    suspend fun addVote(vote: VoteEntity) {
+        appDao.insertVote(vote)
+        put("votes", vote.schoolId, vote.id, mapOf(
+            "id" to vote.id, "schoolId" to vote.schoolId, "question" to vote.question, "grade" to vote.grade, "classNum" to vote.classNum,
+            "status" to vote.status, "date" to vote.date, "optionsData" to vote.optionsData, "votersData" to "",
+            "total" to 0, "tally" to (0..5).associate { "o$it" to 0 }
+        ))
+    }
+    fun castVote(vote: VoteEntity, option: Int, uid: String) = send("votes/${vote.schoolId}/${vote.id}", mapOf(
+        "tally/o$option" to ServerValue.increment(1), "total" to ServerValue.increment(1), "voters/$uid" to true
+    ))
+    suspend fun closeVote(vote: VoteEntity) {
+        appDao.insertVote(vote.copy(status = "closed"))
+        send("votes/${vote.schoolId}/${vote.id}", mapOf("status" to "closed"))
+    }
+
+    // 분실물
+    fun getLostItemsFlow(schoolId: String): Flow<List<LostItemEntity>> = appDao.getLostItemsFlow(schoolId)
+    suspend fun insertLostItem(item: LostItemEntity) { appDao.insertLostItem(item); put("lost_items", item.schoolId, item.id, item) }
+    suspend fun clearLostItems(schoolId: String, ids: List<Long>) { appDao.clearLostItems(schoolId); remove("lost_items", schoolId, ids) }
+
+    // 오답노트: 본인만 읽습니다.
+    fun getWrongAnswersFlow(schoolId: String): Flow<List<WrongAnswerEntity>> = appDao.getWrongAnswersFlow(schoolId)
+    suspend fun insertWrongAnswer(item: WrongAnswerEntity) { appDao.insertWrongAnswer(item); put("wrong_answers", item.schoolId, item.id, item) }
+    suspend fun deleteWrongAnswer(item: WrongAnswerEntity) { appDao.deleteWrongAnswer(item); remove("wrong_answers", item.schoolId, listOf(item.id)) }
+
+    // 질문: 비공개 질문은 서버로 보내지 않고 이 폰에만 둡니다.
+    fun getQuestionsFlow(schoolId: String): Flow<List<QuestionEntity>> = appDao.getQuestionsFlow(schoolId)
+    suspend fun insertQuestion(q: QuestionEntity) {
+        appDao.insertQuestion(q)
+        if (q.isPublic) put("questions", q.schoolId, q.id, mapOf(
+            "id" to q.id, "schoolId" to q.schoolId, "authorUid" to q.authorUid, "authorName" to q.authorName, "subject" to q.subject,
+            "level" to q.level, "title" to q.title, "content" to q.content, "status" to q.status, "date" to q.date, "answersData" to "", "isPublic" to true
+        ))
+    }
+    fun addAnswer(q: QuestionEntity, by: UserEntity, text: String, date: String) {
+        val id = Fb.root.push().key ?: return
+        send("questions/${q.schoolId}/${q.id}/answers", mapOf(id to mapOf("uid" to by.uid, "name" to by.displayName, "role" to by.role, "text" to text.take(8000), "date" to date)))
+    }
+    suspend fun deleteQuestion(q: QuestionEntity) { appDao.deleteQuestion(q); if (q.isPublic) remove("questions", q.schoolId, listOf(q.id)) }
+
+    // 모둠 프로젝트
+    fun getProjectGroupsFlow(schoolId: String): Flow<List<ProjectGroupEntity>> = appDao.getProjectGroupsFlow(schoolId)
+    suspend fun addProjectGroup(g: ProjectGroupEntity, ownerUid: String) {
+        appDao.insertProjectGroup(g)
+        put("project_groups", g.schoolId, g.id, mapOf(
+            "id" to g.id, "schoolId" to g.schoolId, "title" to g.title, "subject" to g.subject, "dueDate" to g.dueDate,
+            "membersData" to g.membersData, "status" to g.status, "createdAt" to g.createdAt, "ownerUid" to ownerUid
+        ))
+    }
+    suspend fun deleteProjectGroup(g: ProjectGroupEntity) { appDao.deleteProjectGroup(g); remove("project_groups", g.schoolId, listOf(g.id)) }
+
+    fun getProjectTasksFlow(schoolId: String): Flow<List<ProjectTaskEntity>> = appDao.getProjectTasksFlow(schoolId)
+    suspend fun insertProjectTask(task: ProjectTaskEntity) { appDao.insertProjectTask(task); put("project_tasks", task.schoolId, task.id, task) }
+    suspend fun deleteProjectTask(task: ProjectTaskEntity) { appDao.deleteProjectTask(task); remove("project_tasks", task.schoolId, listOf(task.id)) }
+
+    fun getProjectResourcesFlow(schoolId: String): Flow<List<ProjectResourceEntity>> = appDao.getProjectResourcesFlow(schoolId)
+    suspend fun insertProjectResource(r: ProjectResourceEntity) { appDao.insertProjectResource(r); put("project_resources", r.schoolId, r.id, r) }
+    suspend fun deleteProjectResource(r: ProjectResourceEntity) { appDao.deleteProjectResource(r); remove("project_resources", r.schoolId, listOf(r.id)) }
+
+    fun getProjectEvaluationsFlow(schoolId: String): Flow<List<ProjectEvaluationEntity>> = appDao.getProjectEvaluationsFlow(schoolId)
+    suspend fun insertProjectEvaluation(e: ProjectEvaluationEntity) { appDao.insertProjectEvaluation(e); put("project_evaluations", e.schoolId, e.id, e) }
+
+    // 시간표
+    fun getTimetableFlow(schoolId: String, grade: String, classNum: String): Flow<List<TimetableEntity>> = appDao.getTimetableFlow(schoolId, grade, classNum)
+    suspend fun insertTimetables(list: List<TimetableEntity>) {
+        appDao.insertTimetables(list)
+        list.groupBy { it.schoolId }.forEach { (school, rows) -> send("timetables/$school", rows.associateBy { it.id }) }
+    }
+
+    private companion object { const val TAG = "RealtimeDBSync" }
+}

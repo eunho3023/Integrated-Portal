@@ -1,0 +1,75 @@
+// 화면을 만드는 작은 도우미. 글자는 항상 텍스트로 넣어 스크립트가 실행되지 않습니다.
+export function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value') { if (tag === 'input' || tag === 'textarea') el.defaultValue = v; else el.value = v; }
+    else el.setAttribute(k === 'cls' ? 'class' : k, v === true ? '' : v);
+  }
+  el.append(...kids.flat(9).filter((x) => x != null && x !== false).map((x) => (x instanceof Node ? x : String(x))));
+  return el;
+}
+export function toast(text) {
+  const el = h('div', { cls: 'toast' }, text);
+  document.getElementById('toasts').append(el);
+  setTimeout(() => el.remove(), 3500);
+}
+const MESSAGES = {
+  PERMISSION_DENIED: '권한이 없거나 허용되지 않는 요청이에요.',
+  'auth/invalid-credential': '이메일 또는 비밀번호가 맞지 않아요.',
+  'auth/user-not-found': '이메일 또는 비밀번호가 맞지 않아요.',
+  'auth/wrong-password': '이메일 또는 비밀번호가 맞지 않아요.',
+  'auth/email-already-in-use': '이미 가입된 이메일이에요. 로그인해 주세요.',
+  'auth/invalid-email': '이메일 주소를 다시 확인해 주세요.',
+  'auth/weak-password': '비밀번호를 더 길게 정해 주세요.',
+  'auth/too-many-requests': '시도가 너무 많았어요. 잠시 뒤 다시 해 주세요.',
+  'auth/network-request-failed': '인터넷 연결을 확인해 주세요.',
+  'auth/operation-not-allowed': 'Firebase 콘솔에서 이메일/비밀번호 로그인을 먼저 켜야 해요.',
+};
+export function message(e) {
+  const code = e?.code || '';
+  if (/permission.denied/i.test(code + e?.message)) return MESSAGES.PERMISSION_DENIED;
+  return MESSAGES[code] || (code ? `처리하지 못했어요. (${code})` : e?.message || '처리하지 못했어요.');
+}
+// 버튼과 폼이 저장 중 두 번 눌리지 않게 하고, 실패하면 이유를 알립니다.
+export async function run(work, done) {
+  try { await work(); if (done) toast(done); return true; } catch (e) { console.error(e); toast(message(e)); return false; }
+}
+export function btn(label, work, { cls = '', done, ask, ...rest } = {}) {
+  return h('button', { type: 'button', cls, ...rest, onclick: async (e) => {
+    if (ask && !confirm(ask)) return;
+    const b = e.currentTarget; b.disabled = true;
+    await run(work, done); b.disabled = false;
+  } }, label);
+}
+export const field = (label, name, props = {}) => h('label', { cls: props.wide && 'wide' }, label,
+  props.options ? h('select', { name }, props.options.map((o) => { const [v, t] = Array.isArray(o) ? o : [o, o]; return h('option', { value: v, selected: v === props.value }, t); }))
+    : h(props.area ? 'textarea' : 'input', { name, required: true, ...props, area: null, wide: null }));
+export function form(fields, submit, work, { done, keep } = {}) {
+  const b = h('button', { cls: 'primary' }, submit);
+  return h('form', { cls: 'fields', onsubmit: async (e) => {
+    e.preventDefault(); const f = e.currentTarget; b.disabled = true;
+    const data = Object.fromEntries([...new FormData(f)].map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
+    const ok = await run(() => work(data), done); b.disabled = false;
+    if (ok && !keep) f.reset();
+  } }, fields, b);
+}
+export const card = (title, ...kids) => h('section', { cls: 'card' }, title && h('h2', {}, title), kids);
+export const tag = (t, kind = '') => h('span', { cls: `tag ${kind}` }, t);
+export const empty = (t) => h('p', { cls: 'muted' }, t);
+export const table = (heads, rows, none = '아직 기록이 없어요.') => rows.length
+  ? h('div', { cls: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, heads.map((x) => h('th', {}, x)))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c) => (c instanceof HTMLTableCellElement ? c : h('td', {}, c))))))))
+  : empty(none);
+export const num = (t) => h('td', { cls: 'n' }, t);
+export const won = (n) => `${Number(n || 0).toLocaleString('ko-KR')}원`;
+export function ymd(d = new Date()) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+// 실시간 갱신이 입력 중인 글을 지우지 않게, 쓰던 내용이 있으면 저장하거나 비울 때까지 기다립니다.
+export function live(slot) {
+  let waiting = null;
+  const dirty = () => [...slot.querySelectorAll('form input, form textarea')].some((x) => x.value !== x.defaultValue);
+  const flush = () => { if (waiting && !dirty()) { const f = waiting; waiting = null; f(); } };
+  slot.addEventListener('reset', () => setTimeout(flush));
+  slot.addEventListener('input', flush);
+  return (draw) => { waiting = draw; flush(); };
+}
