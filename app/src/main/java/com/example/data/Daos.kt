@@ -160,7 +160,13 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertVote(vote: VoteEntity)
 
+    @Delete
+    suspend fun deleteVote(vote: VoteEntity)
+
     // Lost items
+    @Delete
+    suspend fun deleteLostItem(item: LostItemEntity)
+
     @Query("SELECT * FROM lost_items WHERE schoolId = :schoolId")
     fun getLostItemsFlow(schoolId: String): Flow<List<LostItemEntity>>
 

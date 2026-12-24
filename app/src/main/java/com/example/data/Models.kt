@@ -159,6 +159,10 @@ data class InviteCodeEntity(
     val schoolId: String
 )
 
+/** 예전 버전이 AI 대신 저장한 고정 문구인지 봅니다. 진짜 분석이 아니므로 화면에 보여 주지 않습니다. 웹의 FAKE_AI(pages.js)와 같습니다. */
+fun isFakeAi(text: String) = listOf("[Gemini AI 맞춤형 취약점 분석 리포트]", "[AI 생성 맞춤형 유사 연습 문제]", "[Gemini AI 튜터 멘토링 답변]").any { it in text }
+fun realAi(text: String) = if (isFakeAi(text)) "" else text
+
 @Entity(tableName = "wrong_answers")
 data class WrongAnswerEntity(
     @PrimaryKey val id: Long,

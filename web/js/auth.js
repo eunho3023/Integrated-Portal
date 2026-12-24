@@ -1,6 +1,6 @@
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import { auth, at, get, set, state } from './db.js';
-import { h, form, field, card, btn, run, empty } from './ui.js';
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, signOut, EmailAuthProvider, reauthenticateWithCredential, deleteUser } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import { auth, at, get, set, update, remove, state } from './db.js';
+import { h, form, field, card, btn, run, empty, clockCard, formBox } from './ui.js';
 import { findSchools } from './neis.js';
 
 // 예전 버전에서 아이디로 가입한 회원은 아이디와 비밀번호를 그대로 씁니다. 앱의 AuthRepository.kt 와 같아야 합니다.
@@ -11,22 +11,30 @@ const signIn = ({ email, password }) => {
   return signInWithEmailAndPassword(auth, `${local}@ip-users.example.com`, `ip:${password.trim()}`);
 };
 
+const features = () => h('div', { cls: 'a-purple' }, card('🛠️ 포털 주요 제공 기능', [
+  ['📦 통합 대여 대장', '학교 비품, 교복 등 대여 물품을 스마트하게 관리하고 승인하세요.'],
+  ['💬 익명 소통 창구', '익명 건의함으로 학교 생활을 개선하세요.'],
+  ['📊 편리한 학급 도구', '출석 체크, 교복 상태 점검, 벌점 관리, 청소 당번, 학급 장부, 자리 배치까지!'],
+  ['🔍 스마트 분실물 센터', '잃어버린 물건을 실시간 사진 및 장소 정보로 쉽게 찾으세요.'],
+].map(([t, d]) => h('div', {}, h('strong', {}, t), empty(d)))));
+
 export function authPage() {
   const box = h('div', { cls: 'auth stack' });
+  const clock = clockCard();
   const show = (mode) => {
     const email = mode === 'login' ? field('이메일 (예전 회원은 아이디)', 'email', { autocomplete: 'username', autocapitalize: 'none', wide: true })
       : field('이메일', 'email', { type: 'email', autocomplete: 'email', wide: true });
     const pw = field('비밀번호', 'password', { type: 'password', wide: true, minlength: mode === 'join' ? 8 : null, autocomplete: mode === 'join' ? 'new-password' : 'current-password' });
     const views = {
-      login: () => card('로그인', form([email, pw], '로그인', signIn, { keep: true }),
+      login: () => card('🔐 로그인', empty('웹과 앱에서 같은 계정을 씁니다.'), form([email, pw], '로그인', signIn, { keep: true }),
         h('div', { cls: 'row' }, btn('회원가입', () => show('join'), { cls: 'small' }), btn('비밀번호 재설정', () => show('reset'), { cls: 'small' }))),
-      join: () => card('회원가입', empty('비밀번호는 8자 이상으로 정해 주세요. 학교는 다음 화면에서 선택해요.'),
+      join: () => card('🔐 회원가입', empty('비밀번호는 8자 이상으로 정해 주세요. 학교는 다음 화면에서 선택해요.'),
         form([email, pw], '가입하기', (d) => createUserWithEmailAndPassword(auth, d.email, d.password), { keep: true }),
         h('div', { cls: 'row' }, btn('로그인으로 돌아가기', () => show('login'), { cls: 'small' }))),
-      reset: () => card('비밀번호 재설정', h('p', { cls: 'muted' }, '예전에 아이디로 가입한 계정은 메일이 없어서 여기서 재설정할 수 없어요. 스쿨노트 관리자에게 문의해 주세요.'), form([email], '재설정 메일 받기', (d) => sendPasswordResetEmail(auth, d.email), { done: '가입된 이메일이면 재설정 메일이 도착해요.' }),
+      reset: () => card('🔐 비밀번호 재설정', h('p', { cls: 'muted' }, '예전에 아이디로 가입한 계정은 메일이 없어서 여기서 재설정할 수 없어요. 스쿨노트 관리자에게 문의해 주세요.'), form([email], '재설정 메일 받기', (d) => sendPasswordResetEmail(auth, d.email), { done: '가입된 이메일이면 재설정 메일이 도착해요.' }),
         h('div', { cls: 'row' }, btn('로그인으로 돌아가기', () => show('login'), { cls: 'small' }))),
     };
-    box.replaceChildren(h('h1', {}, '스쿨노트'), views[mode]());
+    box.replaceChildren(h('h1', {}, '🏫 스쿨노트'), clock, views[mode](), features());
   };
   show('login');
   return box;
@@ -68,11 +76,32 @@ export function schoolPage() {
       found.length ? empty('5곳까지만 보여요. 없으면 이름을 더 정확히 적어 주세요.') : empty('찾는 학교가 없어요.'),
       btn(`"${q}" 이름 그대로 만들기`, () => pick({ name: q }), { cls: 'small' }));
   }, { keep: true });
-  return h('div', { cls: 'auth stack' }, h('h1', {}, '학교 연결하기'),
-    card('초대 코드로 들어가기', empty('선생님께 받은 8자리 코드를 입력해 주세요.'),
+  return h('div', { cls: 'auth stack' }, h('h1', {}, '🏫 학교 연결'),
+    card('🔑 초대 코드로 참여', empty('선생님께 받은 8자리 코드를 입력해 주세요.'),
       form([field('초대 코드', 'code', { maxlength: 8, wide: true, autocapitalize: 'characters' }), name(), number('학년', 'grade', 6), number('반', 'classNum', 30), number('번호', 'num', 60)], '들어가기', join, { keep: true })),
-    card('학교 새로 만들기', empty('교사용이에요. 만든 사람이 이 학교의 교사가 되고, 초대 코드를 나눠 줄 수 있어요.'), search, results),
+    card('🏫 새 학교 만들기', empty('교사용이에요. 만든 사람이 이 학교의 교사가 되고, 초대 코드를 나눠 줄 수 있어요.'), search, results),
     btn('로그아웃', () => signOut(auth)));
 }
 export const logout = () => run(() => signOut(auth), '로그아웃했어요.');
 
+
+const OLD_ID = '@ip-users.example.com';
+export function editProfile() {
+  const p = state.profile, mail = state.user.email || '';
+  const number = (label, name, max) => field(label, name, { type: 'number', min: 1, max, value: p[name] || 1 });
+  formBox('✏️ 회원 정보 수정', [field('이름', 'displayName', { maxlength: 30, value: p.displayName, wide: true, autocomplete: 'name' }), field('전화번호 (선택)', 'phoneNumber', { type: 'tel', maxlength: 20, required: false, value: p.phoneNumber, wide: true, autocomplete: 'tel' }),
+    number('학년', 'grade', 6), number('반', 'classNum', 30), number('번호', 'num', 60),
+    field('다른 학교 초대 코드 (선택)', 'code', { maxlength: 8, required: false, wide: true, autocapitalize: 'characters' }), h('p', { cls: 'muted wide' }, '초대 코드를 적으면 그 학교로 옮기고, 역할은 학생이 돼요.')], '저장하기', async (d) => {
+    if (d.code && d.code.toUpperCase() !== state.school.inviteCode) await join(d);
+    await update(at(`users/${state.user.uid}`), { displayName: d.displayName, phoneNumber: d.phoneNumber, grade: clean(d.grade), classNum: clean(d.classNum), num: clean(d.num) });
+  }, { done: '회원 정보를 고쳤어요.', extra: mail && !mail.endsWith(OLD_ID) && btn('🔑 비밀번호 변경 메일 받기', () => sendPasswordResetEmail(auth, mail), { cls: 'small', done: '비밀번호를 바꾸는 메일을 보냈어요.' }) });
+}
+// 되돌릴 수 없으므로 비밀번호를 다시 확인한 뒤에만 지웁니다.
+export function withdraw() {
+  formBox('회원 탈퇴', [h('p', { cls: 'wide' }, '계정과 회원 정보가 영구히 삭제되며 되돌릴 수 없어요. 학교에 남긴 기록은 그대로 남아요.'), field('비밀번호 확인', 'password', { type: 'password', wide: true, autocomplete: 'current-password' })], '탈퇴하기', async ({ password }) => {
+    const user = state.user, old = user.email.endsWith(OLD_ID);
+    await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old ? `ip:${password.trim()}` : password));
+    await remove(at(`users/${user.uid}`));
+    await deleteUser(user);
+  }, { danger: true, done: '탈퇴했어요. 이용해 주셔서 고마워요.' });
+}

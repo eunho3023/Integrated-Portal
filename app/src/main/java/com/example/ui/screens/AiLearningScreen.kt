@@ -99,7 +99,7 @@ fun AiLearningScreen(
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "Gemini AI 약점 진단 리포트",
+                                    text = "틀린 문제를 모아 두고 다시 풀어 봐요",
                                     fontSize = 11.sp,
                                     color = SpaceTextSoft,
                                     maxLines = 1,
@@ -137,8 +137,8 @@ fun AiLearningScreen(
                                 modifier = Modifier.padding(12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text("AI 분석 완료", fontSize = 11.sp, color = SpaceTextSoft)
-                                Text("${wrongAnswers.count { it.aiAnalysis.isNotEmpty() }}건", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = NeonGreen)
+                                Text("과목 수", fontSize = 11.sp, color = SpaceTextSoft)
+                                Text("${wrongAnswers.map { it.subject }.distinct().size}개", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = NeonGreen)
                             }
                         }
                     }
@@ -198,7 +198,7 @@ fun AiLearningScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "우측 상단 '+ 오답 등록' 버튼을 눌러 오답을 등록하고 AI 분석을 받아보세요!",
+                        text = "'오답 등록' 버튼을 눌러 틀린 문제를 적어 두세요.",
                         fontSize = 12.sp,
                         color = NeonCyan,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -211,7 +211,6 @@ fun AiLearningScreen(
                 filteredList.forEach { item ->
                     WrongAnswerCard(
                         item = item,
-                        onAnalyzeClick = { viewModel.analyzeWrongAnswerWithGemini(item) },
                         onDeleteClick = { viewModel.deleteWrongAnswer(item) },
                         onDetailClick = { selectedItemForDetail = item }
                     )
@@ -370,7 +369,7 @@ fun AiLearningScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Psychology, contentDescription = null, tint = NeonPurple)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("🤖 AI 맞춤 취약점 상세 분석", color = SpaceText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("📖 오답 자세히 보기", color = SpaceText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             },
             text = {
@@ -393,26 +392,9 @@ fun AiLearningScreen(
                     }
 
                     if (item.aiAnalysis.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("아직 AI 분석이 진행되지 않았습니다.", color = SpaceTextSoft, fontSize = 13.sp)
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Button(
-                                    onClick = {
-                                        viewModel.analyzeWrongAnswerWithGemini(item)
-                                        selectedItemForDetail = null
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = NeonPurple)
-                                ) {
-                                    Text("지금 Gemini AI 분석 시작", fontSize = 12.sp)
-                                }
-                            }
-                        }
+                        Text(NO_AI, color = SpaceTextSoft, fontSize = 12.sp)
                     } else {
-                        Text("💡 Gemini AI 취약점 진단 & 클리닉", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
+                        Text("💡 AI 취약점 진단", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = PanelGlass,
@@ -449,10 +431,11 @@ fun AiLearningScreen(
     }
 }
 
+const val NO_AI = "🤖 AI는 아직 연결되지 않았어요. 연결되면 여기서 바로 쓸 수 있어요."
+
 @Composable
 fun WrongAnswerCard(
     item: WrongAnswerEntity,
-    onAnalyzeClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onDetailClick: () -> Unit
 ) {
@@ -576,18 +559,14 @@ fun WrongAnswerCard(
                         modifier = Modifier.weight(1f).padding(end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.HourglassEmpty, contentDescription = null, tint = NeonAmber, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("AI 분석 대기중", fontSize = 12.sp, color = NeonAmber, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text("🤖 AI 연결 전", fontSize = 12.sp, color = SpaceTextSoft, maxLines = 1)
                     }
                     Button(
-                        onClick = onAnalyzeClick,
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonPurple),
+                        onClick = onDetailClick,
+                        colors = ButtonDefaults.buttonColors(containerColor = PanelGlass),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("🤖 AI 맞춤 분석", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("자세히 보기", fontSize = 11.sp, color = NeonCyan)
                     }
                 }
             }

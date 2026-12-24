@@ -171,10 +171,12 @@ class AppRepository(private val appDao: AppDao) {
         appDao.insertVote(vote.copy(status = "closed"))
         send("votes/${vote.schoolId}/${vote.id}", mapOf("status" to "closed"))
     }
+    suspend fun deleteVote(vote: VoteEntity) { appDao.deleteVote(vote); remove("votes", vote.schoolId, listOf(vote.id)) }
 
     // 분실물
     fun getLostItemsFlow(schoolId: String): Flow<List<LostItemEntity>> = appDao.getLostItemsFlow(schoolId)
     suspend fun insertLostItem(item: LostItemEntity) { appDao.insertLostItem(item); put("lost_items", item.schoolId, item.id, item) }
+    suspend fun deleteLostItem(item: LostItemEntity) { appDao.deleteLostItem(item); remove("lost_items", item.schoolId, listOf(item.id)) }
     suspend fun clearLostItems(schoolId: String, ids: List<Long>) { appDao.clearLostItems(schoolId); remove("lost_items", schoolId, ids) }
 
     // 오답노트: 본인만 읽습니다.
@@ -243,6 +245,8 @@ class AppRepository(private val appDao: AppDao) {
         appDao.insertTimetables(list)
         list.groupBy { it.schoolId }.forEach { (school, rows) -> send("timetables/$school", rows.associateBy { it.id }) }
     }
+
+    suspend fun deleteTimetable(entry: TimetableEntity) { appDao.deleteTimetable(entry); remove("timetables", entry.schoolId, listOf(entry.id)) }
 
     private companion object { const val TAG = "RealtimeDBSync" }
 }
