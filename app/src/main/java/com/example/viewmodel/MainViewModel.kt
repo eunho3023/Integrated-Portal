@@ -484,12 +484,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 재고는 서버가 확인하므로 답을 받은 뒤에 알립니다. */
-    private suspend fun saveRental(done: String, refused: String, work: suspend () -> Unit) {
-        if (!isFirebaseConnected) { showToast("⚠️ 대여와 반납은 인터넷에 연결된 뒤 할 수 있어요."); return }
+    private suspend fun saveRental(done: String, refused: String, work: suspend () -> Unit) = saveOnline("대여 기록", done, refused, work)
+
+    private suspend fun saveOnline(what: String, done: String, refused: String, work: suspend () -> Unit) {
+        if (!isFirebaseConnected) { showToast("⚠️ ${what}은 인터넷에 연결된 뒤 바꿀 수 있어요."); return }
         try {
-            showToast(if (withTimeoutOrNull(10_000) { work(); true } == true) done else "⏳ 연결이 느려요. 대여 기록에서 저장됐는지 확인해 주세요.")
+            showToast(if (withTimeoutOrNull(10_000) { work(); true } == true) done else "⏳ 연결이 느려요. ${what}이 저장됐는지 확인해 주세요.")
         } catch (e: com.google.firebase.database.DatabaseException) {
-            Log.w("MainViewModel", "대여 저장 실패", e)
+            Log.w("MainViewModel", "$what 저장 실패", e)
             showToast(refused)
         }
     }
@@ -525,8 +527,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
-            repository.clearRentals(schoolId, rentals.value.map { it.id }, itemStocks.value)
-            showToast("⚠️ 모든 대여 기록이 삭제되었습니다.")
+            saveRental("⚠️ 모든 대여 기록이 삭제되었습니다.", "❌ 방금 바뀐 대여 기록이 있어요. 다시 해 주세요.") { repository.clearRentals(schoolId, rentals.value.map { it.id }, itemStocks.value) }
         }
     }
 
@@ -597,12 +598,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val all = rosterNames.value
         val schoolId = currentUser?.schoolId ?: return emptyList()
         val filtered = all.filter { it.grade == grade && it.classNum == classNum }
-        if (filtered.size >= 24) return filtered.sortedBy { it.num }
-
         // Create empty list if doesn't exist
         val existingMap = filtered.associateBy { it.num }
         val finalRoster = mutableListOf<RosterNameEntity>()
-        for (i in 1..24) {
+        for (i in 1..maxOf(24, existingMap.keys.maxOrNull() ?: 0)) {
             val item = existingMap[i] ?: RosterNameEntity("$schoolId-$grade-$classNum-$i", schoolId, grade, classNum, i, "")
             finalRoster.add(item)
         }
@@ -618,17 +617,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveRosterNamesBulk(grade: String, classNum: String, namesList: List<String>) {
+    val rosterBackups: StateFlow<Map<String, List<String>>> get() = firestoreSyncManager.rosterBackups
+
+    val rosterLoaded: StateFlow<Boolean> get() = firestoreSyncManager.rosterLoaded
+
+    private fun currentNames(grade: String, classNum: String): List<String> =
+        getRosterForClass(grade, classNum).map { it.name.trim() }.dropLastWhile { it.isEmpty() }
+
+    /** 저장 전에 보여줄 바뀌는 내용. 바꿀 것이 없으면 null. 웹의 rosterDiff(pages.js)와 같은 문구를 씁니다. */
+    fun rosterDiff(grade: String, classNum: String, names: List<String>): String? {
+        val before = currentNames(grade, classNum)
+        val next = names.dropLastWhile { it.isEmpty() }
+        if (!rosterLoaded.value || next.isEmpty() || before == next) return null
+        fun minus(a: List<String>, b: List<String>): List<String> { val left = b.toMutableList(); return a.filter { !left.remove(it) && it.isNotEmpty() } }
+        fun line(title: String, list: List<String>) = "$title ${list.size}명" +
+            (if (list.isEmpty()) "" else ": " + list.take(10).joinToString(", ")) + (if (list.size > 10) " 외 ${list.size - 10}명" else "")
+        val added = minus(next, before)
+        val moved = next.filterIndexed { i, n -> n.isNotEmpty() && n != before.getOrNull(i) && n !in added }
+        return listOf(line("추가", added), line("빠짐", minus(before, next)), line("번호 바뀜", moved),
+            "전체 ${before.count { it.isNotEmpty() }}명 → ${next.count { it.isNotEmpty() }}명").joinToString("\n")
+    }
+
+    fun replaceRoster(grade: String, classNum: String, names: List<String>) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
-            val list = mutableListOf<RosterNameEntity>()
-            for (i in 1..24) {
-                val name = if (i - 1 < namesList.size) namesList[i - 1] else ""
-                list.add(RosterNameEntity("$schoolId-$grade-$classNum-$i", schoolId, grade, classNum, i, name))
+            val oldIds = rosterNames.value.filter { it.grade == grade && it.classNum == classNum }.map { it.id }
+            saveOnline("명단", "📥 $grade $classNum 명단을 바꿨어요.", "❌ 명단을 바꿀 권한이 없어요.") {
+                repository.replaceRoster(schoolId, grade, classNum, oldIds, currentNames(grade, classNum), names.dropLastWhile { it.isEmpty() })
             }
-            repository.insertRosterNames(list)
-            showToast("📥 $grade $classNum 일괄 등록 완료!")
         }
     }
 

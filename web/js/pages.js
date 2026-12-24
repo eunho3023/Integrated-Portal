@@ -117,10 +117,19 @@ function rentals(watch, listen) {
 }
 
 /* ---------- 출결·교복 ---------- */
+// 앱의 rosterDiff(MainViewModel.kt)와 같은 문구를 씁니다.
+function rosterDiff(before, next) {
+  const minus = (a, b) => { const left = [...b]; return a.filter((n) => { const i = left.indexOf(n); if (i >= 0) left.splice(i, 1); return n && i < 0; }); };
+  const line = (t, a) => `${t} ${a.length}명${a.length ? `: ${a.slice(0, 10).join(', ')}${a.length > 10 ? ` 외 ${a.length - 10}명` : ''}` : ''}`;
+  const added = minus(next, before), gone = minus(before, next);
+  const moved = next.filter((n, i) => n && n !== before[i] && !added.includes(n));
+  return [line('추가', added), line('빠짐', gone), line('번호 바뀜', moved), `전체 ${before.filter(Boolean).length}명 → ${next.filter(Boolean).length}명`].join('\n');
+}
 const checkPage = (name, states) => (watch, listen) => {
-  let roster = [], checks = [], date = today();
-  const box = h('div', { cls: 'stack' });
-  const mine = () => roster.filter((r) => r.grade === G() && r.classNum === C() && r.name).sort((a, b) => a.num - b.num);
+  let roster = null, backups = [], checks = [], date = today();
+  const inClass = (r) => r.grade === G() && r.classNum === C();
+  const box = h('div', { cls: 'stack' }), undo = h('div');
+  const mine = () => (roster || []).filter((r) => inClass(r) && r.name).sort((a, b) => a.num - b.num);
   const found = (n) => checks.find((c) => c.grade === G() && c.classNum === C() && c.num === String(n) && c.date === date);
   const mark = (r, status) => add(name, { grade: G(), classNum: C(), num: String(r.num), name: r.name, status, date }, found(r.num)?.id && Number(found(r.num).id));
   const draw = () => {
@@ -129,18 +138,32 @@ const checkPage = (name, states) => (watch, listen) => {
     box.replaceChildren(h('div', { cls: 'row' }, states.map(([s, k]) => tag(`${s} ${count(s)}`, k)), tag(`미확인 ${rows.filter((r) => !found(r.num)).length}`)),
       rows.length ? h('div', {}, btn(`남은 학생 모두 ${states[0][0]}`, () => Promise.all(mine().filter((r) => !found(r.num)).map((r) => mark(r, states[0][0]))), { cls: 'small', done: '저장했어요.' })) : '',
       table(['번호', '이름', '상태'], rows.map((r) => [r.num, r.name, h('div', { cls: 'row' }, states.map(([s]) => btn(s, () => mark(r, s), { cls: 'small', 'aria-pressed': String(found(r.num)?.status === s) })))]), '이 반의 명단이 없어요. 아래에서 이름을 먼저 등록해 주세요.'));
+    const b = backups.find(inClass);
+    undo.replaceChildren(b ? h('div', { cls: 'row' }, btn('이전 명단으로 되돌리기', () => { const x = backups.find(inClass); return saveRoster(x.names.split('\n'), '이전 명단으로 되돌릴까요?'); }, { cls: 'small', done: '이전 명단으로 되돌렸어요.' }),
+      h('span', { cls: 'muted' }, `${new Date(b.savedAt).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })}에 바꾸기 전 명단`)) : '');
+  };
+  // 바뀌는 학생을 먼저 보여주고, 지금 명단을 남겨 둔 채 한 번에 바꿉니다.
+  const saveRoster = (names, title) => {
+    if (!roster) throw new Error('명단을 불러오는 중이에요. 잠시 뒤 다시 해 주세요.');
+    const now = []; for (const r of mine()) now[r.num - 1] = r.name;
+    const before = Array.from(now, (n) => n || ''), next = names.map((n) => n.trim());
+    while (next.length && !next.at(-1)) next.pop();
+    if (!next.length) throw new Error('이름을 한 명 이상 적어 주세요.');
+    if (before.join('\n') === next.join('\n')) throw new Error('지금 명단과 같아요.');
+    if (!confirm(`${G()} ${C()} ${title}\n\n${rosterDiff(before, next)}`)) throw new Error('명단을 바꾸지 않았어요.');
+    const sid = state.profile.schoolId, up = {}, key = `${G()}-${C()}`;
+    for (const r of roster.filter(inClass)) up[`roster_names/${sid}/${r.id}`] = null;
+    next.forEach((n, i) => { const id = `${sid}-${key}-${i + 1}`; if (n) up[`roster_names/${sid}/${id}`] = { id, schoolId: sid, grade: G(), classNum: C(), num: i + 1, name: n }; });
+    if (before.length) up[`roster_backups/${sid}/${key}`] = { schoolId: sid, grade: G(), classNum: C(), names: before.join('\n'), savedAt: Date.now() };
+    return update(at('/'), up);
   };
   const picker = classPicker(draw);
   picker.append(h('input', { type: 'date', value: date, max: today(), 'aria-label': '날짜', onchange: (e) => { if (e.target.value) { date = e.target.value; draw(); } } }));
   listen(col('roster_names'), (s) => { roster = list(s); draw(); });
+  listen(col('roster_backups'), (s) => { backups = list(s); draw(); });
   listen(col(name), (s) => { checks = list(s); draw(); });
   return [card(null, picker, box), card('반 명단 등록', empty('번호 순서대로 한 줄에 한 명씩 적어 주세요. 위에서 고른 반의 기존 명단을 바꿔요.'),
-    form([field('이름', 'names', { area: true, wide: true, placeholder: '강하늘\n김바다' })], '명단 저장', (d) => {
-      const names = d.names.split('\n').map((x) => x.trim()), sid = state.profile.schoolId, up = {};
-      for (const r of roster.filter((x) => x.grade === G() && x.classNum === C())) up[r.id] = null;
-      names.forEach((n, i) => { const id = `${sid}-${G()}-${C()}-${i + 1}`; if (n) up[id] = { id, schoolId: sid, grade: G(), classNum: C(), num: i + 1, name: n }; });
-      return update(col('roster_names'), up);
-    }, { done: '명단을 저장했어요.' }))];
+    form([field('이름', 'names', { area: true, wide: true, placeholder: '강하늘\n김바다' })], '명단 저장', (d) => saveRoster(d.names.split('\n'), '명단을 바꿀까요?'), { done: '명단을 저장했어요.' }), undo)];
 };
 
 /* ---------- 상벌점 ---------- */

@@ -104,6 +104,19 @@ test('반납하면 재고가 돌아오고, 빌려준 수보다 재고를 줄이�
   await no(set(ref(as('l'), 'rentals/A/1/status'), '반납완료')); await ok(giveBack('l', 1)); await no(giveBack('l', 1)); await ok(rent('l', 3)); await ok(stock(5));
   await ok(update(ref(as('l')), { 'rentals/A/1': null, 'rentals/A/2': null, 'rentals/A/3': null, 'item_stocks/A/A-우산/rented': 0 })); await ok(remove(ref(as('l'), 'item_stocks/A/A-우산')));
 });
+test('빌려준 기록은 재고와 함께만 지울 수 있다', async () => {
+  const del = (n, ...ids) => update(ref(as('l')), { ...Object.fromEntries(ids.map((x) => [`rentals/A/${x}`, null])), ...(n == null ? {} : { 'item_stocks/A/A-우산/rented': n }) });
+  await ok(stock(3)); for (const x of [1, 2, 3]) await ok(rent('l', x));
+  await no(remove(ref(as('l'), 'rentals/A/1'))); await no(remove(ref(as('l'), 'rentals/A'))); await no(del(null, 1, 2, 3)); await no(del(0, 1)); await no(del(3, 1));
+  await no(update(ref(as('s')), { 'rentals/A/1': null, 'item_stocks/A/A-우산/rented': increment(-1) }));
+  await ok(del(increment(-1), 1)); await ok(giveBack('l', 2)); await ok(remove(ref(as('l'), 'rentals/A/2')));
+  await ok(rent('l', 4)); await ok(del(0, 3, 4)); await ok(rent('l', 5));
+});
+test('명단과 이전 명단은 반장부터 그 학교 안에서만 다룬다', async () => {
+  const old = { schoolId: 'A', grade: '1학년', classNum: '1반', names: '강하늘\n\n김바다', savedAt: 1 }, at = (u, s = 'A') => ref(as(u), `roster_backups/${s}/1학년-1반`);
+  await ok(update(ref(as('l')), { 'roster_names/A/A-1학년-1반-1': { schoolId: 'A', num: 1, name: '가' }, 'roster_backups/A/1학년-1반': old }));
+  await ok(get(at('l'))); await no(get(at('s'))); await no(get(at('x'))); await no(set(at('s'), old)); await no(set(at('x'), old)); await no(set(at('l'), { ...old, names: 3 }));
+});
 test('우리 반 투표는 그 반만 참여한다', async () => {
   await ok(set(ref(as('l'), 'votes/A/1'), null)); await ok(set(ref(as('l'), 'votes/A/1'), { ...vote, scope: 'class', grade: '1', classNum: '2' }));
   await no(ballot('s')); await ok(update(ref(as('s'), 'users/s'), { classNum: '2' })); await ok(ballot('s'));
