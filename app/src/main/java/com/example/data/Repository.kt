@@ -24,6 +24,9 @@ suspend fun <T> Task<T>?.awaitTask(): T? = if (this == null) null else suspendCa
 /** 한 반의 자리. 폰 DB에는 저장하지 않습니다. */
 data class SeatPlan(val names: List<String>, val cols: Int)
 
+/** 학교 전체 공지. 폰 DB에는 저장하지 않습니다. */
+data class Notice(val id: Long, val title: String, val content: String, val pinned: Boolean, val authorName: String, val date: String)
+
 /**
  * 로컬 DB에 먼저 반영하고 서버로 보냅니다. 서버가 거절하면 FirestoreSyncManager 가 서버 내용으로 되돌리고,
  * [failures] 로 알립니다. 인터넷이 없을 때는 보관했다가 연결되면 보내므로 완료를 기다리지 않습니다.
@@ -240,6 +243,18 @@ class AppRepository(private val appDao: AppDao) {
     }
     fun seatsFlow(schoolId: String, classKey: String): Flow<SeatPlan?> = values(Fb.root.child("seats").child(schoolId).child(classKey)).map { s ->
         if (s.exists()) SeatPlan(s.str("names").split("\n"), s.int("cols", 5).coerceIn(1, 10)) else null
+    }
+
+    // 공지사항: 고정한 것을 먼저, 그다음 새것부터 보여 줍니다. 웹의 byNotice(pages.js)와 같습니다.
+    suspend fun saveNotice(schoolId: String, n: Notice) {
+        Fb.root.child("notices").child(schoolId).child(n.id.toString()).setValue(
+            mapOf("id" to n.id, "schoolId" to schoolId, "title" to n.title, "content" to n.content, "pinned" to n.pinned, "authorName" to n.authorName, "date" to n.date)
+        ).awaitTask()
+    }
+    suspend fun deleteNotice(schoolId: String, id: Long) { Fb.root.child("notices").child(schoolId).child(id.toString()).removeValue().awaitTask() }
+    fun noticesFlow(schoolId: String): Flow<List<Notice>> = values(Fb.root.child("notices").child(schoolId)).map { s ->
+        s.children.mapNotNull { c -> c.key?.toLongOrNull()?.let { Notice(it, c.str("title"), c.str("content"), c.child("pinned").value == true, c.str("authorName"), c.str("date")) } }
+            .sortedWith(compareByDescending<Notice> { it.pinned }.thenByDescending { it.id })
     }
 
     // 시간표

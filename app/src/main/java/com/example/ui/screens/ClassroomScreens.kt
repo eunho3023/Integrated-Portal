@@ -52,6 +52,7 @@ fun ClassroomScreens(
     key(tabId) {
         Box(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             when (tabId) {
+                "notice-tab" -> NoticeTab(viewModel)
                 "clean-tab" -> CleanTab(viewModel)
                 "fund-tab" -> FundTab(viewModel)
                 "vote-tab" -> VoteTab(viewModel)

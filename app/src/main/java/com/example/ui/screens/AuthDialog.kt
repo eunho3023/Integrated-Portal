@@ -51,13 +51,13 @@ private fun Field(
 )
 
 @Composable
-private fun MainButton(text: String, enabled: Boolean, color: Color = NeonCyan, onClick: () -> Unit) = Button(
+internal fun MainButton(text: String, enabled: Boolean, color: Color = NeonCyan, onClick: () -> Unit) = Button(
     onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp),
     colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.Black)
 ) { Text(text, fontWeight = FontWeight.Bold) }
 
 @Composable
-private fun Panel(title: String, accent: Color, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
+internal fun Panel(title: String, accent: Color, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
     Dialog(onDismissRequest = onDismiss) {
         Card(
             modifier = Modifier.fillMaxWidth().border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),

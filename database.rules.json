@@ -267,6 +267,15 @@
         }
       }
     },
+    "notices": {
+      "$schoolId": {
+        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId",
+        "$id": {
+          ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && root.child('users/'+auth.uid).child('role').val() === 'teacher'",
+          ".validate": "$id.matches(/^[0-9]+$/) && newData.child('schoolId').val() === $schoolId && newData.child('title').isString() && newData.child('title').val().length > 0 && newData.child('title').val().length <= 80 && newData.child('content').isString() && newData.child('content').val().length > 0 && newData.child('content').val().length <= 3000 && newData.child('pinned').isBoolean() && newData.child('authorName').isString() && newData.child('authorName').val().length <= 30 && newData.child('date').isString() && newData.child('date').val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
+        }
+      }
+    },
     "votes": {
       "$schoolId": {
         ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId",

@@ -50,7 +50,32 @@ function mealCard() {
   return card('🍱 급식', h('div', { cls: 'row' }, input), out);
 }
 const go = (keys) => keys.filter((k) => can(PAGES[k].role || 'student')).map((k) => h('a', { href: `#${k}`, cls: `a-${k === 'timetable' ? 'cyan' : PAGES[k].accent}` }, PAGES[k].title));
-const home = (watch) => [
+// 고정한 공지를 먼저, 그다음 새 공지부터 보여 줍니다. 앱의 noticesFlow(Repository.kt)와 같습니다.
+const byNotice = (a) => newest(a).sort((x, y) => Number(!!y.pinned) - Number(!!x.pinned));
+const editNotice = (n) => { const id = n?.id ?? newId(); // 저장이 늦어 다시 눌러도 같은 공지로 저장됩니다.
+  formBox(n ? '✏️ 공지 고치기' : '📢 공지 쓰기', [field('제목', 'title', { maxlength: 80, value: n?.title, wide: true }), field('내용', 'content', { area: true, rows: 6, maxlength: 3000, value: n?.content, wide: true }),
+    field('보이는 자리', 'pin', { value: n?.pinned ? '1' : '', options: [['', '새 글 순서대로'], ['1', '📌 맨 위에 고정']], wide: true })], n ? '저장' : '올리기',
+  ({ title, content, pin }) => {
+    if (!title || !content) throw new Error('제목과 내용을 모두 적어 주세요.');
+    return set(col('notices', id), { id: Number(id), schoolId: state.profile.schoolId, title, content, pinned: !!pin, authorName: n?.authorName ?? state.profile.displayName, date: n?.date ?? today() });
+  }, { done: n ? '공지를 고쳤어요.' : '공지를 올렸어요.' }); };
+const noticeInfo = (n) => h('span', { cls: 'muted' }, `${n.date} · ${n.authorName}`);
+function noticeHome(listen) {
+  const slot = h('div', { cls: 'a-amber' });
+  const show = (rows) => {
+    slot.style.display = rows.length || can('teacher') ? '' : 'none';
+    slot.replaceChildren(card('📢 공지사항', rows.length ? rows.slice(0, 3).map((n) => h('a', { href: '#notices', cls: 'notice' }, h('strong', {}, `${n.pinned ? '📌 ' : ''}${n.title}`), noticeInfo(n))) : empty('아직 공지가 없어요. 올리면 모두의 홈 맨 위에 보여요.'),
+      h('div', { cls: 'row' }, rows.length > 3 && h('a', { href: '#notices' }, `모두 보기 (${rows.length}개)`), can('teacher') && btn('공지 쓰기', () => editNotice(), { cls: 'small' }))));
+  };
+  show([]); slot.style.display = 'none';
+  listen(col('notices'), (s) => show(byNotice(list(s))));
+  return slot;
+}
+const notices = (watch) => [can('teacher') && h('div', {}, btn('📢 공지 쓰기', () => editNotice(), { cls: 'primary' })),
+  watch(col('notices'), (s) => { const rows = byNotice(list(s)); return rows.length ? rows.map((n) => card(`${n.pinned ? '📌 ' : ''}${n.title}`, noticeInfo(n), h('p', { cls: 'pre' }, n.content),
+    can('teacher') && h('div', { cls: 'row' }, btn('고치기', () => editNotice(n), { cls: 'small' }), btn('삭제', () => drop('notices', n.id), { cls: 'small danger', yes: '삭제', ask: `이 공지를 삭제할까요?\n\n${n.title}\n지우면 되돌릴 수 없어요.`, done: '공지를 삭제했어요.' })))) : card(null, empty('아직 공지가 없어요.')); })];
+const home = (watch, listen) => [
+  noticeHome(listen),
   clockCard(),
   can('teacher') && h('div', { cls: 'a-amber' }, card('👩‍🏫 학교 관리 · 초대 코드', h('div', { cls: 'row between' }, h('span', { cls: 'big' }, state.school.inviteCode),
     btn('코드 복사', () => navigator.clipboard.writeText(state.school.inviteCode), { done: '복사했어요.' })), empty('학생에게 이 코드를 알려 주세요. 가입한 뒤 구성원 메뉴에서 역할을 바꿀 수 있어요.'),
@@ -446,6 +471,7 @@ const members = (watch) => card(null, watch(query(at('users'), orderByChild('sch
 // 이름, 순서, 색은 앱의 메뉴(MainActivity.kt)와 같습니다.
 export const PAGES = {
   home: { title: '🏠 홈', accent: 'green', draw: home },
+  notices: { title: '📢 공지사항', accent: 'amber', draw: notices },
   timetable: { title: '📅 학급 시간표', accent: 'red', draw: timetable },
   wrong: { title: '📒 오답노트', accent: 'purple', draw: wrong },
   questions: { title: '🙋 실시간 수준별 Q&A 매칭', accent: 'cyan', draw: questions },

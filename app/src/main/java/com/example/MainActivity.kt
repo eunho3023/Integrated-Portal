@@ -127,6 +127,7 @@ fun AppScaffold() {
 
     val tabs = listOf(
         "home-tab" to "🏠 홈",
+        "notice-tab" to "📢 공지사항",
         "timetable-tab" to "📅 학급 시간표",
         "vulnerability-tab" to "📒 오답노트",
         "qa-tab" to "🙋 실시간 수준별 Q&A 매칭",
@@ -190,7 +191,7 @@ fun AppScaffold() {
                                 "vulnerability-tab" -> NeonPurple
                                 "qa-tab", "rent-tab", "fund-tab", "project-tab" -> NeonCyan
                                 "suggest-tab", "vote-tab" -> NeonMagenta
-                                "uniform-tab", "seat-tab" -> NeonAmber
+                                "uniform-tab", "seat-tab", "notice-tab" -> NeonAmber
                                 "attend-tab", "lost-tab" -> NeonGreen
                                 "merit-tab" -> NeonPurple
                                 else -> NeonRed
@@ -466,7 +467,7 @@ fun AppScaffold() {
                         "vulnerability-tab" -> NeonPurple
                         "qa-tab", "rent-tab", "fund-tab", "project-tab" -> NeonCyan
                         "suggest-tab", "vote-tab" -> NeonMagenta
-                        "uniform-tab", "seat-tab" -> NeonAmber
+                        "uniform-tab", "seat-tab", "notice-tab" -> NeonAmber
                         "attend-tab", "lost-tab" -> NeonGreen
                         "merit-tab" -> NeonPurple
                         else -> NeonRed
@@ -518,7 +519,7 @@ fun AppScaffold() {
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             Text("🔒 로그인이 필요한 메뉴입니다", color = SpaceText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            Text("포털 내 본 기능 서비스를 이용하시려면 로그인이 필요합니다.\n로그인하시거나 '🏠 홈' 메뉴에서 시계 및 공지사항을 확인하세요.", color = SpaceTextSoft, fontSize = 12.5.sp, textAlign = TextAlign.Center)
+                            Text("포털 내 본 기능 서비스를 이용하시려면 로그인이 필요합니다.\n로그인하시거나 '🏠 홈' 메뉴에서 시계를 확인하세요.", color = SpaceTextSoft, fontSize = 12.5.sp, textAlign = TextAlign.Center)
                             Button(
                                 onClick = { viewModel.isAuthModalVisible = true },
                                 colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = Color.Black),
@@ -921,6 +922,8 @@ fun HomeScreen(viewModel: MainViewModel) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        if (currentUser != null) com.example.ui.screens.HomeNoticeCard(viewModel)
+
         // Glowing Digital Clock Card
         Card(
             modifier = Modifier
