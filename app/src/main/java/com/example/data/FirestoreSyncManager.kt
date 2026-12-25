@@ -130,15 +130,9 @@ private fun DataSnapshot.toVote(schoolId: String): VoteEntity? = id()?.let { id 
 }
 
 private fun DataSnapshot.toQuestion(schoolId: String): QuestionEntity? = id()?.let { id ->
-    val answers = child("answers").children.map { a ->
-        val label = when (a.str("role")) { "teacher" -> "👨‍🏫 교사"; "staff" -> "🎓 학생회"; "leader" -> "⭐ 반장"; else -> "👤 동료" }
-        val text = a.str("text")
-        if (text.startsWith(AI_ANSWER_PREFIX)) "$AI_ANSWER_PREFIX (${a.str("date")}):\n${text.removePrefix(AI_ANSWER_PREFIX).trim()}"
-        else "👥 [$label ${a.str("name")}] (${a.str("date")}):\n$text"
-    }
-    val all = (listOf(str("answersData")) + answers).filter { it.isNotEmpty() }
+    val all = oldAnswer(str("answersData")) + child("answers").children.map { a -> Answer(a.str("role"), a.str("name"), a.str("date"), a.str("text")) }
+        .filter { it.text.isNotEmpty() && !(it.text.startsWith("🤖") && isFakeAi(it.text)) }
     QuestionEntity(id, schoolId, str("authorUid"), str("authorName"), str("subject"), str("level"), str("title"), str("content"),
-        if (all.isEmpty()) "답변대기" else "답변완료", str("date"), all.joinToString("\n\n---\n\n"), true)
+        if (all.isEmpty()) "답변대기" else "답변완료", str("date"), packAnswers(all), true)
 }
 
-const val AI_ANSWER_PREFIX = "🤖 [Gemini AI 튜터]"

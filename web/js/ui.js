@@ -30,6 +30,7 @@ const MESSAGES = {
 };
 export function message(e) {
   const code = e?.code || '';
+  if (/client is offline/i.test(e?.message)) return MESSAGES['auth/network-request-failed'];
   if (/permission.denied/i.test(code + e?.message)) return MESSAGES.PERMISSION_DENIED;
   return MESSAGES[code] || (code ? `처리하지 못했어요. (${code})` : e?.message || '처리하지 못했어요.');
 }

@@ -181,6 +181,30 @@ data class InviteCodeEntity(
 
 /** 예전 버전이 AI 대신 저장한 고정 문구인지 봅니다. 진짜 분석이 아니므로 화면에 보여 주지 않습니다. 웹의 FAKE_AI(pages.js)와 같습니다. */
 fun isFakeAi(text: String) = listOf("[Gemini AI 맞춤형 취약점 분석 리포트]", "[AI 생성 맞춤형 유사 연습 문제]", "[Gemini AI 튜터 멘토링 답변]").any { it in text }
+
+/** 출석·교복 점검의 번호. 두 사람이 동시에 점검해도 한 줄로 합쳐지게 날짜와 학생으로 정합니다. 웹의 checkId(pages.js)와 같습니다. */
+fun checkId(date: String, grade: String, classNum: String, num: String): Long {
+    fun n(text: String, size: Int) = text.filter { it in '0'..'9' }.padStart(size, '0')
+    return (date.replace("-", "") + n(grade, 2) + n(classNum, 2) + n(num, 3)).toLong()
+}
+
+/** 질문에 달린 답변 하나. [role] 이 "old" 이면 누가 썼는지 확인할 수 없는 예전 답변입니다. */
+data class Answer(val role: String, val name: String, val date: String, val text: String)
+
+/** 답변을 폰 DB의 한 칸에 담습니다. 글에 무엇을 적어도 다른 사람의 답변처럼 나뉘지 않습니다. */
+fun packAnswers(list: List<Answer>): String = if (list.isEmpty()) "" else org.json.JSONArray(list.map {
+    org.json.JSONObject().put("role", it.role).put("name", it.name).put("date", it.date).put("text", it.text)
+}).toString()
+
+/** 서버의 answersData 나 폰에만 있는 질문에 남은 예전 답변. AI 대신 저장한 고정 문구는 뺍니다. */
+fun oldAnswer(text: String): List<Answer> = text.split("\n\n---\n\n").filter { it.isNotBlank() && !isFakeAi(it) }.joinToString("\n\n")
+    .let { if (it.isEmpty()) emptyList() else listOf(Answer("old", "", "", it)) }
+
+fun QuestionEntity.answers(): List<Answer> = try {
+    val a = org.json.JSONArray(answersData)
+    (0 until a.length()).map { a.getJSONObject(it) }.map { Answer(it.getString("role"), it.getString("name"), it.getString("date"), it.getString("text")) }
+} catch (e: org.json.JSONException) { oldAnswer(answersData) }
+
 fun realAi(text: String) = if (isFakeAi(text)) "" else text
 
 @Entity(tableName = "wrong_answers")
@@ -212,7 +236,7 @@ data class QuestionEntity(
     val content: String,
     val status: String, // 답변대기, 답변완료
     val date: String,
-    val answersData: String = "", // Serialized pipe/newline separated answers
+    val answersData: String = "", // packAnswers 로 담은 답변. 읽을 때는 answers()
     val isPublic: Boolean = true // 전체공개 여부 (true: 전체공개, false: 비공개 AI 전용)
 )
 

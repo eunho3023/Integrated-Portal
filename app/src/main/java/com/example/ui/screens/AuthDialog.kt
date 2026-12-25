@@ -205,7 +205,7 @@ fun WithdrawDialog(viewModel: MainViewModel, onDismiss: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     Panel("⚠️ 회원 탈퇴", NeonRed, onDismiss) {
-        Text("계정과 회원 정보가 영구히 삭제되며 되돌릴 수 없습니다. 학교에 남긴 기록은 그대로 남습니다.", color = SpaceText, fontSize = 13.sp, lineHeight = 19.sp)
+        Text("계정과 회원 정보가 영구히 삭제되며 되돌릴 수 없습니다. 지금 학교의 오답노트는 함께 지워지고, 학교에 남긴 다른 기록은 그대로 남습니다.", color = SpaceText, fontSize = 13.sp, lineHeight = 19.sp)
         Field(password, "비밀번호 확인", type = KeyboardType.Password) { password = it }
         message?.let { Text(it, color = NeonAmber, fontSize = 13.sp) }
         MainButton(if (busy) "잠시만요…" else "탈퇴하기", !busy && password.isNotEmpty(), NeonRed) {
@@ -228,7 +228,11 @@ fun SchoolManageCard(viewModel: MainViewModel) {
     var removing by remember { mutableStateOf<UserEntity?>(null) }
     var moving by remember { mutableStateOf<UserEntity?>(null) }
     var opening by remember { mutableStateOf<UserEntity?>(null) }
-    val access by viewModel.recordAccess.collectAsState()
+    var promoting by remember { mutableStateOf<Pair<UserEntity, String>?>(null) }
+    var word by remember { mutableStateOf("") }
+    val given by viewModel.recordAccess.collectAsState()
+    // 학교를 떠난 사람에게 남은 권한은 세지 않습니다.
+    val access = given?.filterKeys { id -> members.any { it.uid == id } }
 
     GlassmorphicCard(accentColor = NeonAmber) {
         Text("👩‍🏫 학교 관리", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -243,7 +247,8 @@ fun SchoolManageCard(viewModel: MainViewModel) {
         }
         TextButton(onClick = askBeforeClear("지금 코드로는 더 이상 가입할 수 없어요. 이미 가입한 사람은 그대로예요.", "초대 코드를 새로 만들까요?", "새로 만들기") { viewModel.changeInviteCode() }) { Text("새 코드 만들기", color = NeonAmber) }
         TextButton(onClick = { open = !open }) { Text(if (open) "회원 목록 닫기" else "회원 ${members.size}명 역할 정하기", color = NeonAmber) }
-        if (open) members.sortedWith(compareBy({ it.grade.toIntOrNull() }, { it.classNum.toIntOrNull() }, { it.num.toIntOrNull() })).forEach { m ->
+        if (open) Field(word, "이름 검색") { word = it }
+        if (open) members.filter { word.trim() in it.displayName }.sortedWith(compareBy({ it.role != "teacher" }, { it.grade.toIntOrNull() }, { it.classNum.toIntOrNull() }, { it.num.toIntOrNull() }, { it.displayName })).forEach { m ->
             val isMe = m.uid == viewModel.currentUser?.uid
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
@@ -260,7 +265,7 @@ fun SchoolManageCard(viewModel: MainViewModel) {
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         roleNames.forEach { (role, label) ->
-                            DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; if (role != m.role) viewModel.setMemberRole(m, role) })
+                            DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; if (role != m.role) promoting = m to role })
                         }
                         if (m.role != "teacher") DropdownMenuItem(text = { Text("학년·반 바꾸기", color = NeonAmber) }, onClick = { menu = false; moving = m })
                         if (m.role != "teacher" && access != null) DropdownMenuItem(text = { Text("내 기록 열어 주기", color = NeonGreen) }, onClick = { menu = false; opening = m })
@@ -270,6 +275,16 @@ fun SchoolManageCard(viewModel: MainViewModel) {
             }
         }
         access?.let { if (open) OpenAllRecords(viewModel, members, it) }
+    }
+    promoting?.let { (m, role) ->
+        fun label(r: String) = roleNames.firstOrNull { it.first == r }?.second ?: r
+        AlertDialog(
+            onDismissRequest = { promoting = null }, containerColor = PanelSolid,
+            title = { Text("${m.displayName}님의 역할을 바꿀까요?", color = SpaceText, fontSize = 16.sp) },
+            text = { Text("'${label(m.role)}'에서 '${label(role)}'(으)로 바뀝니다." + if (role == "teacher") "\n\n교사는 모든 기록을 보고 지울 수 있고, 다른 사람의 역할도 바꿀 수 있어요." else "", color = SpaceTextSoft, fontSize = 13.sp) },
+            confirmButton = { TextButton(onClick = { viewModel.setMemberRole(m, role); promoting = null }) { Text("바꾸기", color = if (role == "teacher") NeonRed else NeonCyan) } },
+            dismissButton = { TextButton(onClick = { promoting = null }) { Text("취소", color = SpaceTextSoft) } }
+        )
     }
     opening?.let { m -> RecordAccessDialog(viewModel, m, access.orEmpty()) { opening = null } }
     moving?.let { m ->
@@ -295,11 +310,21 @@ fun SchoolManageCard(viewModel: MainViewModel) {
         )
     }
     removing?.let { m ->
+        var newCode by remember(m.uid) { mutableStateOf(true) }
         AlertDialog(
             onDismissRequest = { removing = null }, containerColor = PanelSolid,
             title = { Text("${m.displayName}님을 내보낼까요?", color = SpaceText, fontSize = 16.sp) },
-            text = { Text("학교 자료를 볼 수 없게 됩니다. 다시 들어오지 못하게 하려면 초대 코드도 새로 만들어 주세요.", color = SpaceTextSoft, fontSize = 13.sp) },
-            confirmButton = { TextButton(onClick = { viewModel.removeMember(m); removing = null }) { Text("내보내기", color = NeonRed) } },
+            text = {
+                Column {
+                    Text("학교 자료를 볼 수 없게 됩니다. 지금 초대 코드를 알고 있으면 다시 들어올 수 있어요.", color = SpaceTextSoft, fontSize = 13.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { newCode = !newCode }) {
+                        Checkbox(checked = newCode, onCheckedChange = { newCode = it })
+                        Text("초대 코드도 새로 만들기", color = SpaceText, fontSize = 13.sp)
+                    }
+                    Text("새로 만들면 예전 코드로는 아무도 가입할 수 없어요. 이미 가입한 사람은 그대로예요.", color = SpaceTextSoft, fontSize = 11.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { viewModel.removeMember(m, newCode); removing = null }) { Text("내보내기", color = NeonRed) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("취소", color = SpaceTextSoft) } }
         )
     }

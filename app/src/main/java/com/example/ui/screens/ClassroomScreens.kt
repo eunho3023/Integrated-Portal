@@ -74,6 +74,8 @@ fun CleanTab(viewModel: MainViewModel) {
     var showAddDialog by remember { mutableStateOf(false) }
     var newZoneName by remember { mutableStateOf("") }
     var newZoneAssignee by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<CleanZoneEntity?>(null) }
+    editing?.let { z -> OneFieldDialog("${z.zone} 담당", "담당 (비우면 담당 없음)", z.assignee, 40, allowBlank = true, onClose = { editing = null }) { viewModel.updateCleanAssignee(z, it) } }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(
@@ -82,7 +84,7 @@ fun CleanTab(viewModel: MainViewModel) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("🧹 구역별 청소 당번표", color = NeonRed, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            Row {
+            if (viewModel.isLeaderUp()) Row {
                 Button(
                     onClick = { showAddDialog = true },
                     colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed),
@@ -92,7 +94,7 @@ fun CleanTab(viewModel: MainViewModel) {
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Button(
-                    onClick = { viewModel.resetCleanZonesToday() },
+                    onClick = askBeforeClear("모든 구역을 아직 안 한 것으로 바꿔요.", "오늘 완료 표시를 모두 지울까요?", "초기화") { viewModel.resetCleanZonesToday() },
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.05f), contentColor = SpaceTextSoft),
                     shape = RoundedCornerShape(6.dp)
                 ) {
@@ -103,7 +105,7 @@ fun CleanTab(viewModel: MainViewModel) {
 
         if (cleanZones.isEmpty()) {
             Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text("🧹 등록된 청소 구역이 없습니다. 구역 추가를 눌러보세요.", color = SpaceTextSoft, fontSize = 13.sp)
+                Text("🧹 등록된 청소 구역이 없습니다.${if (viewModel.isLeaderUp()) " 구역 추가를 눌러보세요." else ""}", color = SpaceTextSoft, fontSize = 13.sp)
             }
         } else {
             Column(
@@ -125,17 +127,9 @@ fun CleanTab(viewModel: MainViewModel) {
                         Column(modifier = Modifier.weight(1.5f)) {
                             Text(zone.zone, color = SpaceText, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(4.dp))
-                            var assigneeText by remember(zone.assignee) { mutableStateOf(zone.assignee) }
-                            OutlinedTextField(
-                                value = assigneeText,
-                                onValueChange = {
-                                    assigneeText = it
-                                    viewModel.updateCleanAssignee(zone, it)
-                                },
-                                placeholder = { Text("당번 입력") },
-                                colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedTextColor = SpaceText, unfocusedTextColor = SpaceTextSoft),
-                                textStyle = LocalTextStyle.current.copy(fontSize = 12.sp),
-                                modifier = Modifier.fillMaxWidth()
+                            Text(
+                                "담당: ${zone.assignee.ifBlank { "없음" }}${if (viewModel.isLeaderUp()) " ✏️" else ""}", color = SpaceTextSoft, fontSize = 12.sp,
+                                modifier = Modifier.clickable(enabled = viewModel.isLeaderUp(), onClickLabel = "담당 고치기") { editing = zone }.padding(vertical = 8.dp)
                             )
                         }
 
@@ -159,7 +153,7 @@ fun CleanTab(viewModel: MainViewModel) {
 
                             Spacer(modifier = Modifier.width(6.dp))
 
-                            key(zone.id) { IconButton(onClick = askBeforeClear(zone.zone, "이 청소 구역을 삭제할까요?", "삭제") { viewModel.deleteCleanZone(zone) }, modifier = Modifier.size(24.dp)) {
+                            if (viewModel.isLeaderUp()) key(zone.id) { IconButton(onClick = askBeforeClear(zone.zone, "이 청소 구역을 삭제할까요?", "삭제") { viewModel.deleteCleanZone(zone) }, modifier = Modifier.size(24.dp)) {
                                 Icon(Icons.Default.Delete, contentDescription = "${zone.zone} 구역 삭제", tint = NeonRed, modifier = Modifier.size(16.dp))
                             } }
                         }

@@ -1,6 +1,6 @@
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, signOut, EmailAuthProvider, reauthenticateWithCredential, deleteUser } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import { query, orderByChild, equalTo } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
-import { auth, at, get, set, update, state, list } from './db.js';
+import { auth, at, get, set, update, created, state, list } from './db.js';
 import { h, form, field, card, btn, run, empty, clockCard, formBox } from './ui.js';
 import { findSchools } from './neis.js';
 
@@ -14,7 +14,7 @@ const signIn = ({ email, password }) => {
 
 const features = () => h('div', { cls: 'a-purple' }, card('🛠️ 포털 주요 제공 기능', [
   ['📦 통합 대여 대장', '학교 비품, 교복 등 대여 물품을 스마트하게 관리하고 승인하세요.'],
-  ['💬 익명 소통 창구', '익명 건의함으로 학교 생활을 개선하세요.'],
+  ['💬 익명 소통 창구', '이름이 보이지 않는 건의함으로 학교 생활을 개선하세요.'],
   ['📊 편리한 학급 도구', '출석 체크, 교복 상태 점검, 벌점 관리, 청소 당번, 학급 장부, 자리 배치까지!'],
   ['🔍 스마트 분실물 센터', '잃어버린 물건을 실시간 사진 및 장소 정보로 쉽게 찾으세요.'],
 ].map(([t, d]) => h('div', {}, h('strong', {}, t), empty(d)))));
@@ -68,7 +68,8 @@ async function keepTeacher() {
 async function create(d, school) {
   const schoolId = `sch_${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`, inviteCode = code8();
   await set(at(`schools/${schoolId}`), { schoolId, name: school.name, inviteCode, createdAt: Date.now(), ownerUid: state.user.uid, neisOffice: school.office || null, neisCode: school.code || null });
-  await set(at(`invite_codes/${inviteCode}`), { inviteCode, schoolId });
+  const codeAt = at(`invite_codes/${inviteCode}`);
+  await created(codeAt, () => set(codeAt, { inviteCode, schoolId }));
   await saveProfile(d, 'teacher', schoolId);
 }
 
@@ -92,10 +93,15 @@ export function schoolPage() {
     btn('로그아웃', () => signOut(auth)));
 }
 // 옛 코드를 함께 지워, 퍼진 코드로는 더 이상 가입할 수 없게 합니다.
-export async function newInviteCode() {
+const changeCode = (more) => {
   const { schoolId, inviteCode: old } = state.school, code = code8();
-  await update(at('/'), { [`schools/${schoolId}/inviteCode`]: code, [`invite_codes/${code}`]: { inviteCode: code, schoolId }, ...(old ? { [`invite_codes/${old}`]: null } : {}) });
-}
+  return created(at(`invite_codes/${code}`), () => update(at('/'), { ...more, [`schools/${schoolId}/inviteCode`]: code, [`invite_codes/${code}`]: { inviteCode: code, schoolId }, ...(old ? { [`invite_codes/${old}`]: null } : {}) }));
+};
+export const newInviteCode = () => changeCode({});
+// 내보낸 사람이 알고 있는 코드로 바로 다시 들어오지 않게, 코드도 함께 바꿀 수 있습니다.
+export const removeMember = (u) => formBox(`${u.displayName} 님을 내보낼까요?`, [h('p', { cls: 'wide' }, '학교 자료를 볼 수 없게 돼요. 지금 초대 코드를 알고 있으면 다시 들어올 수 있어요.'),
+  h('label', { cls: 'wide check' }, h('input', { type: 'checkbox', name: 'code', checked: true }), '초대 코드도 새로 만들기'), h('p', { cls: 'wide muted' }, '새로 만들면 예전 코드로는 아무도 가입할 수 없어요. 이미 가입한 사람은 그대로예요.')], '내보내기',
+(d) => { const sid = state.profile.schoolId; const gone = { [`users/${u.id}`]: null, [`record_access/${sid}/${u.id}`]: null, [`push_log/${sid}/${u.id}`]: null }; return d.code ? changeCode(gone) : update(at('/'), gone); }, { danger: true, done: '내보냈어요.' });
 export const logout = () => run(() => signOut(auth), '로그아웃했어요.');
 
 
@@ -107,21 +113,22 @@ export function editProfile() {
   const room = [number('학년', 'grade', 6), number('반', 'classNum', 30)], moving = (code) => !!code && code.toUpperCase() !== state.school.inviteCode;
   const lock = (code = '') => room.forEach((x) => { const box = x.querySelector('input'); box.disabled = p.role !== 'teacher' && !moving(code); if (box.disabled) box.value = box.defaultValue; });
   lock();
-  formBox('✏️ 회원 정보 수정', [field('이름', 'displayName', { maxlength: 30, value: p.displayName, wide: true, autocomplete: 'name' }), field('전화번호 (선택)', 'phoneNumber', { type: 'tel', maxlength: 20, required: false, value: p.phoneNumber, wide: true, autocomplete: 'tel' }),
+  formBox('✏️ 회원 정보 수정', [field('이름', 'displayName', { maxlength: 30, value: p.displayName, wide: true, autocomplete: 'name' }),
     room, number('번호', 'num', 60), p.role !== 'teacher' && h('p', { cls: 'muted wide' }, '학년과 반은 선생님이 바꿔 줄 수 있어요.'),
     field('다른 학교 초대 코드 (선택)', 'code', { maxlength: 8, required: false, wide: true, autocapitalize: 'characters', oninput: (e) => lock(e.target.value.trim()) }), h('p', { cls: 'muted wide' }, '초대 코드를 적으면 그 학교로 옮기고, 역할은 학생이 돼요. 내가 만든 학교로 돌아갈 때만 교사가 돼요.')], '저장하기', async (d) => {
     d.grade ??= p.grade || 1; d.classNum ??= p.classNum || 1; // 잠긴 칸은 값이 오지 않습니다.
     if (moving(d.code)) { await keepTeacher(); await join(d); }
-    await update(at(`users/${state.user.uid}`), { displayName: d.displayName, phoneNumber: d.phoneNumber, grade: clean(d.grade), classNum: clean(d.classNum), num: clean(d.num) });
+    await update(at(`users/${state.user.uid}`), { displayName: d.displayName, phoneNumber: null /* 예전에 받던 전화번호는 쓰지 않으므로 지웁니다. */, grade: clean(d.grade), classNum: clean(d.classNum), num: clean(d.num) });
   }, { done: '회원 정보를 고쳤어요.', extra: mail && !mail.endsWith(OLD_ID) && btn('🔑 비밀번호 변경 메일 받기', () => sendPasswordResetEmail(auth, mail), { cls: 'small', done: '비밀번호를 바꾸는 메일을 보냈어요.' }) });
 }
 // 되돌릴 수 없으므로 비밀번호를 다시 확인한 뒤에만 지웁니다.
 export function withdraw() {
-  formBox('회원 탈퇴', [h('p', { cls: 'wide' }, '계정과 회원 정보가 영구히 삭제되며 되돌릴 수 없어요. 학교에 남긴 기록은 그대로 남아요.'), field('비밀번호 확인', 'password', { type: 'password', wide: true, autocomplete: 'current-password' })], '탈퇴하기', async ({ password }) => {
+  formBox('회원 탈퇴', [h('p', { cls: 'wide' }, '계정과 회원 정보가 영구히 삭제되며 되돌릴 수 없어요. 지금 학교의 오답노트는 함께 지워지고, 학교에 남긴 다른 기록은 그대로 남아요.'), field('비밀번호 확인', 'password', { type: 'password', wide: true, autocomplete: 'current-password' })], '탈퇴하기', async ({ password }) => {
     const user = state.user, old = user.email.endsWith(OLD_ID);
     await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old ? `ip:${password.trim()}` : password));
     await keepTeacher();
-    await update(at('/'), { [`users/${user.uid}`]: null, ...(state.profile && { [`record_access/${state.profile.schoolId}/${user.uid}`]: null, [`push_log/${state.profile.schoolId}/${user.uid}`]: null }) });
+    const sid = state.profile?.schoolId, mine = sid ? list(await get(query(at(`wrong_answers/${sid}`), orderByChild('studentUid'), equalTo(user.uid)))) : [];
+    await update(at('/'), { [`users/${user.uid}`]: null, ...Object.fromEntries(mine.map((x) => [`wrong_answers/${sid}/${x.id}`, null])), ...(state.profile && { [`record_access/${state.profile.schoolId}/${user.uid}`]: null, [`push_log/${state.profile.schoolId}/${user.uid}`]: null }) });
     await deleteUser(user);
   }, { danger: true, done: '탈퇴했어요. 이용해 주셔서 고마워요.' });
 }

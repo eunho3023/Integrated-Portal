@@ -610,6 +610,7 @@ fun AppScaffold() {
         }
 
         if (showLogoutConfirmDialog) {
+            val unsent by com.example.data.Unsent.any.collectAsState()
             androidx.compose.ui.window.Dialog(onDismissRequest = { showLogoutConfirmDialog = false }) {
                 Card(
                     modifier = Modifier
@@ -634,8 +635,8 @@ fun AppScaffold() {
                         )
 
                         Text(
-                            text = "정말 로그아웃 하시겠습니까?",
-                            color = SpaceText,
+                            text = if (unsent) "⚠️ 아직 서버에 보내지 못한 기록이 있어요. 지금 로그아웃하면 사라질 수 있어요. 인터넷에 연결된 뒤 로그아웃해 주세요." else "정말 로그아웃 하시겠습니까?",
+                            color = if (unsent) NeonAmber else SpaceText,
                             fontSize = 13.sp,
                             lineHeight = 18.sp,
                             textAlign = TextAlign.Center
@@ -691,7 +692,6 @@ fun EditProfileModalDialog(
     val currentSchool = viewModel.currentSchool
 
     var displayNameText by remember { mutableStateOf(currentUser.displayName) }
-    var phoneNumberText by remember { mutableStateOf(currentUser.phoneNumber) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var inviteCodeText by remember { mutableStateOf("") }
     var confirmMove by remember { mutableStateOf(false) }
@@ -704,7 +704,6 @@ fun EditProfileModalDialog(
     val save = {
         viewModel.updateCurrentUserInfo(
             newDisplayName = displayNameText,
-            newPhoneNumber = phoneNumberText,
             inviteCode = inviteCodeText,
             newGrade = if (canEditClass) gradeText else currentUser.grade,
             newClassNum = if (canEditClass) classNumText else currentUser.classNum,
@@ -778,23 +777,6 @@ fun EditProfileModalDialog(
                     onValueChange = { displayNameText = it },
                     label = { Text("이름 / 닉네임", fontSize = 11.5.sp) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        focusedTextColor = SpaceText,
-                        unfocusedTextColor = SpaceText
-                    )
-                )
-
-                // Phone Number
-                OutlinedTextField(
-                    value = phoneNumberText,
-                    onValueChange = { input -> phoneNumberText = formatPhoneNumber(input) },
-                    label = { Text("전화번호 (휴대폰 번호)", fontSize = 11.5.sp) },
-                    placeholder = { Text("010-XXXX-XXXX", fontSize = 11.sp) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
@@ -910,14 +892,6 @@ fun EditProfileModalDialog(
     }
 }
 
-fun formatPhoneNumber(input: String): String {
-    val digits = input.filter { it.isDigit() }.take(11)
-    return when {
-        digits.length <= 3 -> digits
-        digits.length <= 7 -> "${digits.substring(0, 3)}-${digits.substring(3)}"
-        else -> "${digits.substring(0, 3)}-${digits.substring(3, 7)}-${digits.substring(7)}"
-    }
-}
 
 @Composable
 fun HomeScreen(viewModel: MainViewModel) {
@@ -1199,7 +1173,7 @@ fun HomeScreen(viewModel: MainViewModel) {
 
                     val items = listOf(
                         "📦 통합 대여 대장" to "학교 비품, 교복 등 대여 물품을 스마트하게 관리하고 승인하세요.",
-                        "💬 익명 소통 창구" to "신원 노출 걱정 없는 100% 실시간 익명 건의함으로 학교 생활을 개선하세요.",
+                        "💬 익명 소통 창구" to "이름이 보이지 않는 건의함으로 학교 생활을 개선하세요.",
                         "📊 편리한 학급 도구" to "출석 체크, 교복 상태 점검, 벌점 관리, 청소 당번, 학급 장부, 자리 배치까지!",
                         "🔍 스마트 분실물 센터" to "잃어버린 물건을 실시간 사진 및 장소 정보로 쉽게 찾으세요."
                     )

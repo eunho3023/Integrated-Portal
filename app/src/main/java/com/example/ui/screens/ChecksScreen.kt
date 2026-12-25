@@ -280,19 +280,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                     ) {
                         Text("${student.num}번", color = SpaceTextSoft, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
 
-                        var tempName by remember(student.name) { mutableStateOf(student.name) }
-                        OutlinedTextField(
-                            value = tempName,
-                            onValueChange = {
-                                tempName = it
-                                viewModel.saveRosterName(selectedGradeLocal, selectedClassLocal, student.num, it)
-                            },
-                            placeholder = { Text("이름") },
-                            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText),
-                            textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
-                            singleLine = true,
-                            modifier = Modifier.weight(2f)
-                        )
+                        RosterNameCell(viewModel, student, Modifier.weight(2f))
 
                         Row(
                             modifier = Modifier.weight(3f),
@@ -300,7 +288,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Button(
-                                onClick = { viewModel.setUniformStatus(selectedGradeLocal, selectedClassLocal, student.num.toString(), tempName, "착용", checkDate) },
+                                onClick = { viewModel.setUniformStatus(selectedGradeLocal, selectedClassLocal, student.num.toString(), student.name, "착용", checkDate) },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = if (checkObj?.status == "착용") NeonGreen else Color.White.copy(alpha = 0.05f),
                                     contentColor = if (checkObj?.status == "착용") Color.Black else SpaceTextSoft
@@ -315,7 +303,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                             Spacer(modifier = Modifier.width(6.dp))
 
                             Button(
-                                onClick = { viewModel.setUniformStatus(selectedGradeLocal, selectedClassLocal, student.num.toString(), tempName, "미착용", checkDate) },
+                                onClick = { viewModel.setUniformStatus(selectedGradeLocal, selectedClassLocal, student.num.toString(), student.name, "미착용", checkDate) },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = if (checkObj?.status == "미착용") NeonRed else Color.White.copy(alpha = 0.05f),
                                     contentColor = if (checkObj?.status == "미착용") Color.Black else SpaceTextSoft
@@ -586,19 +574,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                     ) {
                         Text("${student.num}번", color = SpaceTextSoft, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
 
-                        var tempName by remember(student.name) { mutableStateOf(student.name) }
-                        OutlinedTextField(
-                            value = tempName,
-                            onValueChange = {
-                                tempName = it
-                                viewModel.saveRosterName(selectedGradeLocal, selectedClassLocal, student.num, it)
-                            },
-                            placeholder = { Text("이름") },
-                            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText),
-                            textStyle = LocalTextStyle.current.copy(fontSize = 13.sp),
-                            singleLine = true,
-                            modifier = Modifier.weight(2f)
-                        )
+                        RosterNameCell(viewModel, student, Modifier.weight(2f))
 
                         Row(
                             modifier = Modifier.weight(4f),
@@ -613,7 +589,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                                 }
 
                                 Button(
-                                    onClick = { viewModel.setAttendanceStatus(selectedGradeLocal, selectedClassLocal, student.num.toString(), tempName, status, checkDate) },
+                                    onClick = { viewModel.setAttendanceStatus(selectedGradeLocal, selectedClassLocal, student.num.toString(), student.name, status, checkDate) },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = if (checkObj?.status == status) color else Color.White.copy(alpha = 0.05f),
                                         contentColor = if (checkObj?.status == status) Color.Black else SpaceTextSoft
