@@ -78,11 +78,11 @@ class FirestoreSyncManager(private val dao: AppDao) {
                 sync(mine("attendances"), { s -> s.id()?.let { AttendanceEntity(it, schoolId, s.str("grade"), s.str("classNum"), s.str("num"), s.str("name"), s.str("status"), s.str("date")) } }) { dao.replaceAttendances(schoolId, it) }
             } else { _rosterBackups.value = emptyMap(); dao.clearRosterNames(schoolId); dao.clearUniformChecks(schoolId); dao.clearAttendances(schoolId) }
 
-            if (rank >= 2) sync(at("funds"), { s -> s.id()?.let { FundEntity(it, schoolId, s.str("type"), s.str("title"), s.int("amount"), s.str("memo"), s.str("date")) } }) { dao.replaceFunds(schoolId, it) }
+            if (rank >= 2) sync(at("funds"), { s -> s.id()?.let { FundEntity(it, schoolId, s.str("type"), s.str("title"), s.int("amount"), s.str("memo"), s.str("date"), s.child("editedBy").value as? String, s.child("editedAt").value as? Long) } }) { dao.replaceFunds(schoolId, it) }
             else dao.clearFunds(schoolId)
 
             if (rank >= 3) {
-                sync(at("merit_logs"), { s -> s.id()?.let { MeritLogEntity(it, schoolId, s.str("grade"), s.str("classNum"), s.str("num"), s.str("name"), s.int("score"), s.str("reason"), s.str("date")) } }) { dao.replaceMeritLogs(schoolId, it) }
+                sync(at("merit_logs"), { s -> s.id()?.let { MeritLogEntity(it, schoolId, s.str("grade"), s.str("classNum"), s.str("num"), s.str("name"), s.int("score"), s.str("reason"), s.str("date"), s.child("editedBy").value as? String, s.child("editedAt").value as? Long) } }) { dao.replaceMeritLogs(schoolId, it) }
                 sync(at("suggestions"), { s -> s.toSuggestion(schoolId) }) { dao.replaceSuggestions(schoolId, it) }
                 sync(Fb.root.child("users").orderByChild("schoolId").equalTo(schoolId), { s -> s.toUser() }) { dao.replaceUsers(schoolId, it) }
             } else {

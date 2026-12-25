@@ -1,7 +1,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails as no, assertSucceeds as ok } from '@firebase/rules-unit-testing';
-import { ref, get, set, update, remove, query, orderByChild, equalTo, increment } from 'firebase/database';
+import { ref, get, set, update, remove, query, orderByChild, equalTo, increment, serverTimestamp } from 'firebase/database';
 
 let env;
 const as = (uid) => (uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).database();
@@ -207,13 +207,20 @@ test('상벌점은 교사만, 학급비는 학생회부터 고치고, 지워진 
   const log = { schoolId: 'A', grade: '1학년', classNum: '1반', num: '7', name: '가', studentKey: '1학년-1반-7-가', score: 1, reason: 'r', date: '2026-12-25' }, fund = { schoolId: 'A', type: '수입', title: 't', amount: 1, memo: '', date: '2026-12-25' };
   const { schoolId: _, ...toLog } = { ...log, num: '8', studentKey: '1학년-1반-8-가', score: -2 }, { schoolId: __, ...toFund } = { ...fund, type: '지출', amount: 500 };
   for (const [p, v, to, yes, not] of [['merit_logs', log, toLog, ['t'], ['f', 'l', 's', 'x']], ['funds', fund, toFund, ['t', 'f'], ['l', 's', 'x']]]) {
-    const at = (uid, id = 1) => ref(as(uid), `${p}/A/${id}`);
+    const at = (uid, id = 1) => ref(as(uid), `${p}/A/${id}`), by = (uid) => ({ editedUid: uid, editedBy: uid, editedAt: serverTimestamp() });
+    await no(set(at('t'), { ...v, ...by('t') }));
     await ok(set(at('t'), v));
-    for (const uid of not) await no(update(at(uid), to)); for (const uid of yes) await ok(update(at(uid), to));
-    for (const uid of yes) await no(update(at(uid, 2), to));
-    await no(update(at('t'), { schoolId: 'B' }));
+    // 등록 직후 연결이 끊기면 폰이 같은 내용을 다시 보낸다. 똑같으면 받고, 다르면 거절한다.
+    await ok(set(at('t', 3), v)); await ok(set(at('t', 3), v)); await no(update(at('t', 3), to)); await no(set(at('t', 3), { ...v, ...to })); await no(set(at('t', 3), { ...v, date: '2020-01-01' }));
+    for (const uid of not) await no(update(at(uid), { ...to, ...by(uid) })); for (const uid of yes) await ok(update(at(uid), { ...to, ...by(uid) }));
+    // 고친 사람과 때를 빼거나 속일 수 없다. 통째로 덮어써도 마찬가지다.
+    await no(update(at('t'), to)); await no(set(at('t'), v)); await no(update(at('t'), { editedBy: null, editedAt: null, editedUid: null }));
+    for (const bad of [{ editedUid: 'f' }, { editedBy: '남' }, { editedAt: 1 }]) await no(update(at('t'), { ...to, ...by('t'), ...bad }));
+    for (const uid of yes) await no(update(at(uid, 2), { ...to, ...by(uid) }));
+    await no(update(at('t'), { schoolId: 'B', ...by('t') }));
+    if (p === 'merit_logs') await no(update(at('t'), { num: '9', ...by('t') }));
+    await ok(remove(at('t')));
   }
-  await no(update(ref(as('t'), 'merit_logs/A/1'), { num: '9' }));
 });
 test('알림은 글 하나에 한 번만 보낸다', async () => {
   const log = (uid, who = uid, school = 'A') => ref(as(uid), `push_log/${school}/${who}`);

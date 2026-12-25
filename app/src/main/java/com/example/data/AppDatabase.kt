@@ -31,7 +31,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ProjectEvaluationEntity::class,
         TimetableEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -54,6 +54,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val FROM_9 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in listOf("merit_logs", "funds")) {
+                    db.execSQL("ALTER TABLE $table ADD COLUMN editedBy TEXT")
+                    db.execSQL("ALTER TABLE $table ADD COLUMN editedAt INTEGER")
+                }
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -61,7 +70,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "integrated_management_db"
                 )
-                .addMigrations(FROM_8)
+                .addMigrations(FROM_8, FROM_9)
                 .fallbackToDestructiveMigration(true)
                 .fallbackToDestructiveMigrationOnDowngrade(true)
                 .build()

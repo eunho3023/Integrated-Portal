@@ -425,6 +425,7 @@ fun FundTab(viewModel: MainViewModel) {
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(listOf(item.date, item.memo).filter { it.isNotEmpty() }.joinToString(" · "), color = SpaceTextSoft, fontSize = 11.sp)
+                                EditedLine(item.editedBy, item.editedAt)
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
