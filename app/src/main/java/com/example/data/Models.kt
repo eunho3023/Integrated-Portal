@@ -92,6 +92,8 @@ data class AttendanceEntity(
 ) {
     /** 반장이 자기 반만 찾아 읽을 때 쓰는 값. 서버에 함께 저장됩니다. */
     val classKey: String get() = "$grade-$classNum"
+    /** 학생이 자기 기록만 찾아 읽을 때 쓰는 값. 웹의 studentKey(pages.js)와 같습니다. */
+    val studentKey: String get() = "$grade-$classNum-$num-$name"
 }
 
 @Entity(tableName = "merit_logs")
@@ -105,7 +107,10 @@ data class MeritLogEntity(
     val score: Int,
     val reason: String,
     val date: String
-)
+) {
+    /** 학생이 자기 기록만 찾아 읽을 때 쓰는 값. 웹의 studentKey(pages.js)와 같습니다. */
+    val studentKey: String get() = "$grade-$classNum-$num-$name"
+}
 
 @Entity(tableName = "clean_zones")
 data class CleanZoneEntity(

@@ -9,7 +9,7 @@ let stops = [];        // 지금 화면이 듣고 있는 실시간 연결
 let sessionStops = []; // 로그인한 동안 유지하는 연결
 const stopAll = (a) => a.splice(0).forEach((f) => f());
 
-const allowed = () => Object.entries(PAGES).filter(([, p]) => can(p.role || 'student'));
+const allowed = () => Object.entries(PAGES).filter(([, p]) => can(p.role || 'student') && p.notFor !== state.profile.role);
 
 const badge = h('span', { cls: 'badge off' }, 'OFFLINE');
 onValue(at('.info/connected'), (s) => {

@@ -32,7 +32,7 @@ import com.example.viewmodel.MainViewModel
 import kotlinx.coroutines.launch
 
 @Composable
-private fun Field(
+internal fun Field(
     value: String, label: String, modifier: Modifier = Modifier.fillMaxWidth(),
     type: KeyboardType = KeyboardType.Text, onChange: (String) -> Unit
 ) = OutlinedTextField(
@@ -227,6 +227,8 @@ fun SchoolManageCard(viewModel: MainViewModel) {
     var open by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<UserEntity?>(null) }
     var moving by remember { mutableStateOf<UserEntity?>(null) }
+    var opening by remember { mutableStateOf<UserEntity?>(null) }
+    val access by viewModel.recordAccess.collectAsState()
 
     GlassmorphicCard(accentColor = NeonAmber) {
         Text("👩‍🏫 학교 관리", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -246,7 +248,10 @@ fun SchoolManageCard(viewModel: MainViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text(m.displayName + if (isMe) " (나)" else "", color = SpaceText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    if (m.role != "teacher") Text("${m.grade}학년 ${m.classNum}반 ${m.num}번", color = SpaceTextSoft, fontSize = 11.sp)
+                    if (m.role != "teacher") {
+                        Text("${m.grade}학년 ${m.classNum}반 ${m.num}번", color = SpaceTextSoft, fontSize = 11.sp)
+                        access?.get(m.uid)?.let { Text("📋 ${recordOwnerText(it)} 기록 보는 중", color = NeonGreen, fontSize = 11.sp) }
+                    }
                 }
                 Box {
                     var menu by remember { mutableStateOf(false) }
@@ -258,12 +263,15 @@ fun SchoolManageCard(viewModel: MainViewModel) {
                             DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; if (role != m.role) viewModel.setMemberRole(m, role) })
                         }
                         if (m.role != "teacher") DropdownMenuItem(text = { Text("학년·반 바꾸기", color = NeonAmber) }, onClick = { menu = false; moving = m })
+                        if (m.role != "teacher" && access != null) DropdownMenuItem(text = { Text("내 기록 열어 주기", color = NeonGreen) }, onClick = { menu = false; opening = m })
                         DropdownMenuItem(text = { Text("내보내기", color = NeonRed) }, onClick = { menu = false; removing = m })
                     }
                 }
             }
         }
+        access?.let { if (open) OpenAllRecords(viewModel, members, it) }
     }
+    opening?.let { m -> RecordAccessDialog(viewModel, m, access.orEmpty()) { opening = null } }
     moving?.let { m ->
         var grade by remember(m.uid) { mutableStateOf(m.grade) }
         var classNum by remember(m.uid) { mutableStateOf(m.classNum) }

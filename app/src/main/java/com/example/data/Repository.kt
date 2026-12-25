@@ -6,6 +6,10 @@ import com.google.firebase.database.ServerValue
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -23,6 +27,9 @@ suspend fun <T> Task<T>?.awaitTask(): T? = if (this == null) null else suspendCa
 
 /** 한 반의 자리. 폰 DB에는 저장하지 않습니다. */
 data class SeatPlan(val names: List<String>, val cols: Int)
+
+/** 학생이 보는 자기 기록. [owner] 는 교사가 확인해 준 "1학년-1반-7-이름"이고, 아직이면 비어 있습니다. */
+data class MyRecords(val owner: String, val merits: List<MeritLogEntity>, val attendances: List<AttendanceEntity>)
 
 /** 숙제·시험 일정. [key] 는 반("1학년-1반")이나 학교 전체("all")입니다. 폰 DB에는 저장하지 않습니다. */
 data class Schedule(val id: Long, val key: String, val kind: String, val title: String, val memo: String, val date: String, val authorName: String) {
@@ -262,6 +269,22 @@ class AppRepository(private val appDao: AppDao) {
             .sortedWith(compareByDescending<Notice> { it.pinned }.thenByDescending { it.id })
     }
 
+    // 내 기록: 번호와 이름은 학생이 고칠 수 있으므로, 교사가 확인해 준 기록만 서버가 보여 줍니다.
+    private fun recordAccess(schoolId: String) = Fb.root.child("record_access").child(schoolId)
+    /** 회원 번호(uid) → 열어 준 기록. null 이면 닫습니다. */
+    suspend fun setRecordAccess(schoolId: String, changes: Map<String, String?>) { recordAccess(schoolId).updateChildren(changes).awaitTask() }
+    fun recordAccessFlow(schoolId: String): Flow<Map<String, String>> = values(recordAccess(schoolId)).map { s -> s.children.associate { it.key!! to it.value.toString() } }
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun myRecordsFlow(schoolId: String, uid: String): Flow<MyRecords> = values(recordAccess(schoolId).child(uid)).flatMapLatest { access ->
+        val owner = access.value as? String ?: return@flatMapLatest flowOf(MyRecords("", emptyList(), emptyList()))
+        fun mine(path: String) = values(Fb.root.child(path).child(schoolId).orderByChild("studentKey").equalTo(owner))
+        combine(mine("merit_logs"), mine("attendances")) { merits, days ->
+            MyRecords(owner,
+                merits.children.mapNotNull { s -> s.key?.toLongOrNull()?.let { MeritLogEntity(it, schoolId, s.str("grade"), s.str("classNum"), s.str("num"), s.str("name"), s.int("score"), s.str("reason"), s.str("date")) } }.sortedByDescending { it.id },
+                days.children.mapNotNull { s -> s.key?.toLongOrNull()?.let { AttendanceEntity(it, schoolId, s.str("grade"), s.str("classNum"), s.str("num"), s.str("name"), s.str("status"), s.str("date")) } }.sortedByDescending { it.date })
+        }.catch { Log.w(TAG, "앞서 열린 기록이 닫힘", it) } // 교사가 기록을 바꾸면 앞의 조회만 끊기므로, 새 값을 계속 기다립니다.
+    }
+
     // 숙제·시험 일정: 한 반과 학교 전체의 일정을 날짜 순서로 함께 읽습니다.
     private fun schedules(schoolId: String, key: String) = Fb.root.child("schedules").child(schoolId).child(key)
     suspend fun saveSchedule(schoolId: String, s: Schedule) {
@@ -274,7 +297,7 @@ class AppRepository(private val appDao: AppDao) {
         fun one(key: String) = values(schedules(schoolId, key)).map { all ->
             all.children.mapNotNull { c -> c.key?.toLongOrNull()?.let { Schedule(it, key, c.str("kind"), c.str("title"), c.str("memo"), c.str("date"), c.str("authorName")) } }
         }
-        return kotlinx.coroutines.flow.combine(one(Schedule.WHOLE_SCHOOL), one(classKey)) { a, b -> (a + b).sortedWith(compareBy({ it.date }, { it.id })) }
+        return combine(one(Schedule.WHOLE_SCHOOL), one(classKey)) { a, b -> (a + b).sortedWith(compareBy({ it.date }, { it.id })) }
     }
 
     // 시간표

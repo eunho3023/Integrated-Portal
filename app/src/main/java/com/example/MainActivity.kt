@@ -138,12 +138,13 @@ fun AppScaffold() {
         "uniform-tab" to "🧥 교복 점검",
         "attend-tab" to "📝 출석 점검",
         "merit-tab" to "⭐ 상벌점 가감",
+        "record-tab" to "📋 내 기록",
         "clean-tab" to "🧹 청소 당번",
         "fund-tab" to "💰 학급 장부",
         "vote-tab" to "🗳️ 투표 안건",
         "seat-tab" to "🪑 자리 배치",
         "lost-tab" to "🔍 분실물 보관"
-    )
+    ).filter { it.first != "record-tab" || !viewModel.isTeacher() }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -190,7 +191,7 @@ fun AppScaffold() {
                             val accentColor = when (tab.first) {
                                 "home-tab" -> NeonGreen
                                 "vulnerability-tab" -> NeonPurple
-                                "qa-tab", "rent-tab", "fund-tab", "project-tab" -> NeonCyan
+                                "qa-tab", "rent-tab", "fund-tab", "project-tab", "record-tab" -> NeonCyan
                                 "suggest-tab", "vote-tab", "schedule-tab" -> NeonMagenta
                                 "uniform-tab", "seat-tab", "notice-tab" -> NeonAmber
                                 "attend-tab", "lost-tab" -> NeonGreen
@@ -466,7 +467,7 @@ fun AppScaffold() {
                     val accentColor = when (tab.first) {
                         "home-tab" -> NeonGreen
                         "vulnerability-tab" -> NeonPurple
-                        "qa-tab", "rent-tab", "fund-tab", "project-tab" -> NeonCyan
+                        "qa-tab", "rent-tab", "fund-tab", "project-tab", "record-tab" -> NeonCyan
                         "suggest-tab", "vote-tab", "schedule-tab" -> NeonMagenta
                         "uniform-tab", "seat-tab", "notice-tab" -> NeonAmber
                         "attend-tab", "lost-tab" -> NeonGreen

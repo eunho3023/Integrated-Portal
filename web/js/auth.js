@@ -1,5 +1,5 @@
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, signOut, EmailAuthProvider, reauthenticateWithCredential, deleteUser } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import { auth, at, get, set, update, remove, state } from './db.js';
+import { auth, at, get, set, update, state } from './db.js';
 import { h, form, field, card, btn, run, empty, clockCard, formBox } from './ui.js';
 import { findSchools } from './neis.js';
 
@@ -111,7 +111,7 @@ export function withdraw() {
   formBox('회원 탈퇴', [h('p', { cls: 'wide' }, '계정과 회원 정보가 영구히 삭제되며 되돌릴 수 없어요. 학교에 남긴 기록은 그대로 남아요.'), field('비밀번호 확인', 'password', { type: 'password', wide: true, autocomplete: 'current-password' })], '탈퇴하기', async ({ password }) => {
     const user = state.user, old = user.email.endsWith(OLD_ID);
     await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old ? `ip:${password.trim()}` : password));
-    await remove(at(`users/${user.uid}`));
+    await update(at('/'), { [`users/${user.uid}`]: null, ...(state.profile && { [`record_access/${state.profile.schoolId}/${user.uid}`]: null }) });
     await deleteUser(user);
   }, { danger: true, done: '탈퇴했어요. 이용해 주셔서 고마워요.' });
 }
