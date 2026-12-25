@@ -57,10 +57,18 @@ export function formBox(title, fields, yes, work, { done, danger, extra } = {}) 
     } }, fields, h('div', { cls: 'wide' }, error, extra), h('div', { cls: 'row wide' }, h('button', { type: 'button', cls: 'plain', onclick: () => d.close() }, '취소'), save)));
   document.body.append(d); d.showModal();
 }
-// 엑셀에 붙여 넣을 수 있는 목록. 쉼표나 줄바꿈이 든 칸은 따옴표로 감쌉니다.
-export const csv = (rows) => rows.map((r) => r.map((c) => (/[",\n]/.test(c ?? '') ? `"${String(c).replaceAll('"', '""')}"` : c ?? '')).join(',')).join('\n');
-export const copyBtns = (what, rows) => [btn('CSV 복사', () => navigator.clipboard.writeText(csv(rows())), { cls: 'small', done: `${what} 목록을 복사했어요. 엑셀에 붙여 넣을 수 있어요.` }),
-  navigator.share && btn('공유하기', () => navigator.share({ title: `${what} 목록`, text: csv(rows()) }).catch((e) => { if (e.name !== 'AbortError') throw e; }), { cls: 'small' })];
+// 엑셀에 붙여 넣으면 칸이 나뉘는 표. 칸은 탭으로 나누고, 글이 수식 기호로 시작하면 엑셀이 계산하지 않게 앞에 한 칸을 띄웁니다. 앱의 excelText(ExcelText.kt)와 같습니다.
+export const excel = (rows) => rows.map((r) => r.map((c) => {
+  if (typeof c === 'number') return c;
+  const t = String(c ?? '').replace(/\s+/g, ' ').trim(), safe = /^[=+\-@]/.test(t) ? ` ${t}` : t;
+  return safe.includes('"') ? `"${safe.replaceAll('"', '""')}"` : safe;
+}).join('\t')).join('\n');
+// rows 의 첫 줄은 제목입니다.
+export const copyBtns = (what, rows, label = '엑셀용 복사') => {
+  const text = () => { const r = rows(); if (r.length < 2) throw new Error(`복사할 ${what} 기록이 없어요.`); return excel(r); };
+  return [btn(label, () => navigator.clipboard.writeText(text()), { cls: 'small', done: `${what} 기록을 복사했어요. 엑셀에 붙여 넣으세요.` }),
+    navigator.share && btn('공유하기', () => navigator.share({ title: `${what} 기록`, text: text() }).catch((e) => { if (e.name !== 'AbortError') throw e; }), { cls: 'small' })];
+};
 // 버튼과 폼이 저장 중 두 번 눌리지 않게 하고, 실패하면 이유를 알립니다.
 export async function run(work, done) {
   try { await work(); if (done) toast(done); return true; } catch (e) { console.error(e); toast(message(e)); return false; }

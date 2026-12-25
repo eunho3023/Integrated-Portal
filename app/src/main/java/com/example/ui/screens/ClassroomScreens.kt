@@ -383,6 +383,7 @@ fun FundTab(viewModel: MainViewModel) {
 
             // Funds List
             Text("📋 자금 내역 장부", color = SpaceTextSoft, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { CopyButtons(viewModel, "학급비") { fundRows(funds) } }
             if (funds.isNotEmpty()) TextButton(onClick = askBeforeClear("우리 학교의 수입과 지출 내역을 모두 지워요.") { viewModel.clearFundData() }, modifier = Modifier.align(Alignment.End)) {
                 Text("전체초기화", color = NeonRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
