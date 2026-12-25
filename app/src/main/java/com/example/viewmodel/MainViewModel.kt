@@ -404,7 +404,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeMember(user: UserEntity) =
-        account({ showToast(it ?: "👥 ${user.displayName}님을 학교에서 내보냈습니다.") }) { authRepository.removeMember(user.uid) }
+        account({ showToast(it ?: "👥 ${user.displayName}님을 학교에서 내보냈습니다.") }) { authRepository.removeMember(user.schoolId, user.uid) }
 
     fun logout() {
         authRepository.signOut()
@@ -415,7 +415,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun withdrawUser(password: String, onResult: (String?) -> Unit) = account({
         if (it == null) showToast("회원 탈퇴가 완료되었습니다. 이용해 주셔서 감사합니다.")
         onResult(it)
-    }) { authRepository.deleteAccount(password) }
+    }) { authRepository.deleteAccount(currentUser?.schoolId.orEmpty(), password) }
 
     fun updateCurrentUserInfo(
         newDisplayName: String, newPhoneNumber: String, inviteCode: String,
@@ -749,7 +749,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
             val id = System.currentTimeMillis()
-            val log = MeritLogEntity(id, schoolId, grade, classNum, num, name, score, reason, todayDateString)
+            val log = MeritLogEntity(id, schoolId, grade, classNum, num.trim().toIntOrNull()?.toString() ?: num.trim(), name.trim(), score, reason, todayDateString)
             repository.insertMeritLog(log)
             showToast("⭐ $name 학생에게 $score 점이 등록되었습니다.")
         }
@@ -946,6 +946,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             saveOnline("자리 목록", "자리 배치를 지웠어요.", "❌ 자리 배치를 지울 권한이 없어요.") { repository.saveSeats(school, key, null) }
         }
+    }
+
+    // -------------------------------------------------------------
+    // MY RECORDS
+    // -------------------------------------------------------------
+    /** 아직 받지 못했으면 null 입니다. */
+    val myRecords: StateFlow<MyRecords?> = snapshotFlow { effectiveSchoolId to currentUser?.uid }.flatMapLatest { (school, uid) ->
+        if (school.isEmpty() || uid == null) flowOf(null) else flow<MyRecords?> {
+            emit(null)
+            emitAll(repository.myRecordsFlow(school, uid).catch { Log.w("MainViewModel", "내 기록을 읽지 못함", it); emit(MyRecords("", emptyList(), emptyList())) })
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** 교사가 회원에게 열어 준 기록. 아직 받지 못했으면 null 입니다. */
+    val recordAccess: StateFlow<Map<String, String>?> = snapshotFlow { if (isTeacher()) effectiveSchoolId else "" }.flatMapLatest { school ->
+        if (school.isEmpty()) flowOf(null) else flow<Map<String, String>?> {
+            emit(null)
+            emitAll(repository.recordAccessFlow(school).catch { Log.w("MainViewModel", "기록 권한을 읽지 못함", it); emit(null) })
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun setRecordAccess(changes: Map<String, String?>, done: String, onSaved: () -> Unit = {}) {
+        if (!allow(isTeacher(), "교사")) return
+        val school = effectiveSchoolId
+        viewModelScope.launch { saveOnline("기록 보기", done, "❌ 기록 보기를 바꿀 권한이 없어요.") { repository.setRecordAccess(school, changes); onSaved() } }
     }
 
     // -------------------------------------------------------------

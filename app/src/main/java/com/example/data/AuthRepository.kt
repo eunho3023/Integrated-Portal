@@ -131,13 +131,18 @@ class AuthRepository {
         root.child("users").child(uid).updateChildren(mapOf("grade" to number(grade), "classNum" to number(classNum), "num" to number(num))).awaitTask()
     }
 
-    suspend fun removeMember(uid: String) { root.child("users").child(uid).removeValue().awaitTask() }
+    suspend fun removeMember(schoolId: String, uid: String) = erase(schoolId, uid)
+
+    /** 회원 정보와 "내 기록" 권한을 함께 지웁니다. */
+    private suspend fun erase(schoolId: String, uid: String) {
+        root.updateChildren(if (schoolId.isEmpty()) mapOf("users/$uid" to null) else mapOf("users/$uid" to null, "record_access/$schoolId/$uid" to null)).awaitTask()
+    }
 
     /** 되돌릴 수 없으므로 비밀번호를 다시 확인한 뒤에만 지웁니다. */
-    suspend fun deleteAccount(password: String) {
+    suspend fun deleteAccount(schoolId: String, password: String) {
         val user = auth.currentUser ?: throw UserMessageException("먼저 로그인해 주세요.")
         user.reauthenticate(EmailAuthProvider.getCredential(user.email.orEmpty(), if (user.email.orEmpty().endsWith(OLD_ID_DOMAIN)) oldPassword(password) else password)).awaitTask()
-        root.child("users").child(user.uid).removeValue().awaitTask()
+        erase(schoolId, user.uid)
         user.delete().awaitTask()
     }
 

@@ -176,6 +176,22 @@ test('일정은 그 반과 학교 전체 것만 보고, 반장은 자기 반만 
   for (const bad of [{ title: '' }, { title: '가'.repeat(61) }, { memo: '가'.repeat(1001) }, { kind: '기타' }, { date: '내일' }, { schoolId: 'B' }]) await no(set(at('t'), { ...v, ...bad }));
   await no(set(at('t', 'zz'), v)); await no(remove(at('s'))); await no(remove(at('l', two))); await ok(remove(at('l'))); await ok(remove(at('t', 'all')));
 });
+test('내 기록은 교사가 확인해 준 것만 본다', async () => {
+  const key = '1학년-1반-7-가', rec = (more = {}) => ({ schoolId: 'A', grade: '1학년', classNum: '1반', classKey: '1학년-1반', num: '7', name: '가', studentKey: key, ...more });
+  const mine = (uid, p, k = key) => query(ref(as(uid), `${p}/A`), orderByChild('studentKey'), equalTo(k)), acc = (uid, who = 's') => ref(as(uid), `record_access/A/${who}`), LOGS = ['attendances', 'merit_logs'];
+  for (const p of LOGS) { await ok(set(ref(as('t'), `${p}/A/1`), rec())); await ok(set(ref(as('t'), `${p}/A/2`), rec({ num: '8', studentKey: '1학년-1반-8-가' }))); await ok(set(ref(as('t'), `${p}/A/3`), rec({ studentKey: null }))); await no(set(ref(as('t'), `${p}/A/4`), rec({ studentKey: '1학년-1반-8-가' }))); }
+  // 확인 전에는 값이 없는 조회로도 볼 수 없다.
+  for (const p of LOGS) for (const k of [key, null]) await no(get(mine('s', p, k)));
+  for (const uid of ['s', 'l', 'f', 'x']) await no(set(acc(uid), key));
+  for (const bad of ['7', '1학년-1반-7-', { a: 1 }, true]) await no(set(acc('t'), bad)); await no(set(acc('t', 'x'), key));
+  await ok(set(acc('t'), key)); await ok(get(acc('s'))); await no(get(acc('s2'))); await no(get(acc('f'))); await ok(get(ref(as('t'), 'record_access/A'))); await no(get(ref(as('s'), 'record_access/A')));
+  for (const p of LOGS) { await ok(get(mine('s', p))); await no(get(mine('s', p, '1학년-1반-8-가'))); await no(get(mine('s', p, null))); await no(get(mine('s2', p))); await no(get(ref(as('s'), `${p}/A`))); await no(get(ref(as('s'), `${p}/A/1`))); await no(get(query(ref(as('s'), `${p}/A`), orderByChild('studentKey')))); }
+  // 번호나 이름을 바꿔도 볼 수 있는 기록은 그대로다.
+  await ok(update(ref(as('s'), 'users/s'), { num: '8', displayName: '나' })); await no(get(mine('s', 'merit_logs', '1학년-1반-8-가'))); await ok(get(mine('s', 'merit_logs')));
+  await no(set(acc('s'), '1학년-1반-8-가')); await ok(remove(acc('t'))); await no(get(mine('s', 'merit_logs')));
+  await ok(set(acc('t'), key)); await ok(update(ref(as('s')), { 'users/s': null, 'record_access/A/s': null }));
+  await ok(set(acc('t', 's2'), key)); await ok(update(ref(as('t')), { 'users/s2': null, 'record_access/A/s2': null }));
+});
 const G = { id: 1766570000001, schoolId: 'A', title: 'g', ownerUid: 's', membersData: 's' }, gid = String(G.id), work = { schoolId: 'A', gid, projectId: G.id, taskName: 't', status: '대기' };
 test('모둠 자료는 만든 사람, 승인된 모둠원, 교사만 바꾼다', async () => {
   await ok(set(ref(as('s'), `project_groups/A/${gid}`), G));

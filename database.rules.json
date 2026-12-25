@@ -103,21 +103,25 @@
     "attendances": {
       "$schoolId": {
         ".indexOn": [
-          "classKey"
+          "classKey",
+          "studentKey"
         ],
-        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff') || ((root.child('users/'+auth.uid).child('role').val() === 'leader') && query.orderByChild === 'classKey' && query.equalTo === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반'))",
+        ".read": "(auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff') || ((root.child('users/'+auth.uid).child('role').val() === 'leader') && query.orderByChild === 'classKey' && query.equalTo === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반'))) || (auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && root.child('record_access').child($schoolId).child(auth.uid).isString() && query.orderByChild === 'studentKey' && query.equalTo === root.child('record_access').child($schoolId).child(auth.uid).val())",
         "$id": {
           ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff') || ((root.child('users/'+auth.uid).child('role').val() === 'leader') && (!data.exists() || data.child('grade').val() + '-' + data.child('classNum').val() === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반') && (!newData.exists() || newData.child('grade').val() + '-' + newData.child('classNum').val() === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반')))",
-          ".validate": "newData.child('schoolId').val() === $schoolId && newData.child('classKey').val() === newData.child('grade').val() + '-' + newData.child('classNum').val()"
+          ".validate": "newData.child('schoolId').val() === $schoolId && newData.child('classKey').val() === newData.child('grade').val() + '-' + newData.child('classNum').val() && (!newData.child('studentKey').exists() || newData.child('studentKey').val() === newData.child('grade').val() + '-' + newData.child('classNum').val() + '-' + newData.child('num').val() + '-' + newData.child('name').val())"
         }
       }
     },
     "merit_logs": {
       "$schoolId": {
-        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher')",
+        ".indexOn": [
+          "studentKey"
+        ],
+        ".read": "(auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher')) || (auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && root.child('record_access').child($schoolId).child(auth.uid).isString() && query.orderByChild === 'studentKey' && query.equalTo === root.child('record_access').child($schoolId).child(auth.uid).val())",
         "$id": {
           ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher')",
-          ".validate": "newData.child('schoolId').val() === $schoolId"
+          ".validate": "newData.child('schoolId').val() === $schoolId && (!newData.child('studentKey').exists() || newData.child('studentKey').val() === newData.child('grade').val() + '-' + newData.child('classNum').val() + '-' + newData.child('num').val() + '-' + newData.child('name').val())"
         }
       }
     },
@@ -264,6 +268,16 @@
             ".write": "auth.uid === $uid && auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && !data.exists() && !root.child('suggestions').child($schoolId).child($id).exists()",
             ".validate": "newData.val() === true"
           }
+        }
+      }
+    },
+    "record_access": {
+      "$schoolId": {
+        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && root.child('users/'+auth.uid).child('role').val() === 'teacher'",
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "(auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && root.child('users/'+auth.uid).child('role').val() === 'teacher' && (!newData.exists() || root.child('users').child($uid).child('schoolId').val() === $schoolId)) || (auth != null && auth.uid === $uid && !newData.exists())",
+          ".validate": "newData.isString() && newData.val().length <= 60 && newData.val().matches(/^[1-6]학년-[0-9]+반-[0-9]+-.+$/)"
         }
       }
     },

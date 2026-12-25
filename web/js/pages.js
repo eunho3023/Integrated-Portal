@@ -30,7 +30,11 @@ function classPicker(onchange, ownOnly) {
 const G = () => `${pickClass.grade}학년`, C = () => `${pickClass.cls}반`, classKey = () => `${G()}-${C()}`;
 const student = (g, c, n) => `${String(g).replace('학년', '')}학년 ${String(c).replace('반', '')}반 ${n}번`;
 const person = () => [field('학년', 'grade', { type: 'number', min: 1, max: 6, value: state.profile.grade }), field('반', 'classNum', { type: 'number', min: 1, max: 30, value: state.profile.classNum }), field('번호', 'num', { type: 'number', min: 1, max: 60 }), field('이름', 'name', { maxlength: 30 })];
-const classOf = (d) => ({ grade: `${Number(d.grade)}학년`, classNum: `${Number(d.classNum)}반`, num: String(Number(d.num)), name: d.name });
+// 학생이 자기 기록만 찾아 읽을 때 쓰는 값입니다. 앱의 studentKey(Models.kt)와 같습니다.
+const studentKey = (r) => `${r.grade}-${r.classNum}-${r.num}-${r.name}`;
+const splitKey = (k) => { const [, grade, classNum, num, name] = /^(\d+)학년-(\d+)반-(\d+)-(.+)$/.exec(k) || []; return { grade, classNum, num, name }; };
+const keyText = (k) => { const p = splitKey(k); return `${student(p.grade, p.classNum, p.num)} ${p.name}`; };
+const classOf = (d) => { const r = { grade: `${Number(d.grade)}학년`, classNum: `${Number(d.classNum)}반`, num: String(Number(d.num)), name: d.name }; return { ...r, studentKey: studentKey(r) }; };
 
 /* ---------- 홈 ---------- */
 function mealCard() {
@@ -228,7 +232,7 @@ const checkPage = (name, states) => (watch, listen) => {
   const box = h('div', { cls: 'stack' }), undo = h('div'), missing = h('div', { cls: 'stack' });
   const mine = () => (roster || []).filter((r) => inClass(r) && r.name).sort((a, b) => a.num - b.num);
   const found = (n) => checks.find((c) => c.grade === G() && c.classNum === C() && c.num === String(n) && c.date === date);
-  const mark = (r, status) => add(name, { classKey: classKey(), grade: G(), classNum: C(), num: String(r.num), name: r.name, status, date }, found(r.num)?.id && Number(found(r.num).id));
+  const mark = (r, status) => { const who = { grade: G(), classNum: C(), num: String(r.num), name: r.name }; return add(name, { classKey: classKey(), ...(uniform ? {} : { studentKey: studentKey(who) }), ...who, status, date }, found(r.num)?.id && Number(found(r.num).id)); };
   const rename = (num, who, where = [G(), C()]) => { const sid = state.profile.schoolId, id = `${sid}-${where.join('-')}-${num}`; return set(col('roster_names', id), { id, schoolId: sid, classKey: where.join('-'), grade: where[0], classNum: where[1], num, name: who }); };
   const draw = () => {
     const rows = mine();
@@ -284,6 +288,28 @@ const merits = (watch) => [
       card('📋 부여 내역 로그', table(['날짜', '학생', '사유', '점수', ''], logs.map((l) => [l.date, [l.name, h('div', { cls: 'muted' }, student(l.grade, l.classNum, l.num))], l.reason, num(sign(Number(l.score))), btn('삭제', () => drop('merit_logs', l.id), { cls: 'small danger', ask: '이 기록을 삭제할까요?' })])), h('div', {}, clearBtn('merit_logs', () => logs, '우리 학교의 상벌점 기록을 모두 지워요.')))];
   }),
 ];
+
+/* ---------- 내 기록 ---------- */
+function records(watch, listen) {
+  const slot = h('div', { cls: 'stack' }, empty('불러오는 중…'));
+  let key = null;
+  listen(col('record_access', state.user.uid), (s) => {
+    const now = key = s.val(), got = {};
+    if (!now) return slot.replaceChildren(card('📋 내 기록', empty('아직 볼 수 있는 기록이 없어요. 선생님이 구성원 목록에서 본인이 맞는지 확인하면 여기에 보여요.')));
+    slot.replaceChildren(empty('불러오는 중…'));
+    for (const p of ['merit_logs', 'attendances']) listen(query(col(p), orderByChild('studentKey'), equalTo(now)), (x) => { if (now !== key) return; got[p] = list(x); if (got.merit_logs && got.attendances) show(now, got.merit_logs, got.attendances); });
+  });
+  const show = (now, logs, days) => {
+    const sign = (n) => (n > 0 ? `+${n}` : n), sum = logs.reduce((n, l) => n + Number(l.score), 0), kinds = { 출석: 'ok', 지각: 'warn', 결석: 'bad' };
+    const rows = (a) => a.map((d) => [d.date, tag(d.status, kinds[d.status])]);
+    days.sort((a, b) => b.date.localeCompare(a.date));
+    slot.replaceChildren(card(`📋 ${keyText(now)}`, empty('내 기록이 아니면 선생님께 알려 주세요.')),
+      card('⭐ 내 상벌점', h('span', { cls: 'big' }, `${sign(sum)}점`), table(['날짜', '사유', '점수'], newest(logs).map((l) => [l.date, l.reason, num(sign(Number(l.score)))]))),
+      card('📝 내 출석', h('div', { cls: 'row' }, Object.entries(kinds).map(([k, c]) => tag(`${k} ${days.filter((d) => d.status === k).length}일`, c))),
+        table(['날짜', '상태'], rows(days.filter((d) => d.status !== '출석')), '지각이나 결석이 없어요.'), days.length > 0 && h('details', {}, h('summary', {}, `모든 출석 기록 ${days.length}일`), table(['날짜', '상태'], rows(days)))));
+  };
+  return slot;
+}
 
 /* ---------- 청소 ---------- */
 const cleaning = (watch) => [
@@ -506,11 +532,35 @@ const lost = (watch) => [
 // 학생은 자기 학년과 반을 바꿀 수 없으므로 교사가 여기서 바꿉니다.
 const editClass = (u) => { const n = (label, name, max) => field(label, name, { type: 'number', min: 1, max, value: u[name] || 1 });
   formBox(`✏️ ${u.displayName} 학년·반·번호`, [n('학년', 'grade', 6), n('반', 'classNum', 30), n('번호', 'num', 60)], '저장', (d) => update(at(`users/${u.id}`), Object.fromEntries(['grade', 'classNum', 'num'].map((k) => [k, String(Number(d[k]))]))), { done: '학년과 반을 바꿨어요.' }); };
-const members = (watch) => card(null, watch(query(at('users'), orderByChild('schoolId'), equalTo(state.profile.schoolId)), (s) => table(['이름', '학년·반·번호', '역할', ''], list(s).map((u) => {
-  const me = u.id === state.user.uid;
+// 번호와 이름은 학생이 스스로 고칠 수 있으므로, 교사가 본인이 맞는지 확인한 기록만 열어 줍니다.
+const profileKey = (u) => studentKey(classOf({ ...u, name: u.displayName }));
+const openRecords = (u, now, access) => formBox(`📋 ${u.displayName} 님에게 보여 줄 기록`, [h('p', { cls: 'wide muted' }, '이 학생이 맞는지 꼭 확인해 주세요. 출석 명단과 상벌점에 적은 이름과 똑같아야 기록이 보여요.'),
+  ...[['학년', 'grade', 6], ['반', 'classNum', 30], ['번호', 'num', 60]].map(([label, name, max]) => field(label, name, { type: 'number', min: 1, max, value: (now ? splitKey(now) : u)[name] || 1 })), field('이름', 'name', { maxlength: 30, value: now ? splitKey(now).name : u.displayName })], '기록 열기', (d) => {
+    const k = studentKey(classOf(d));
+    if (Object.entries(access).some(([id, v]) => id !== u.id && v === k)) throw new Error('다른 회원에게 이미 열어 준 기록이에요. 번호와 이름을 확인해 주세요.');
+    return set(col('record_access', u.id), k);
+  }, { done: '기록을 열었어요. 이 학생은 자기 상벌점과 출석을 볼 수 있어요.' });
+function members(watch, listen) {
+  let users = null, access = null;
+  const slot = h('div', { cls: 'stack' }, empty('불러오는 중…'));
+  const draw = () => {
+    if (!users || !access) return;
+    // 같은 번호와 이름을 쓰는 회원이 둘이면 누가 진짜인지 모르므로 한꺼번에 열지 않습니다.
+    const pupils = users.filter((u) => u.role !== 'teacher'), keys = [...pupils.filter((u) => !access[u.id]).map(profileKey), ...Object.values(access)];
+    const ready = pupils.filter((u) => !access[u.id] && keys.filter((k) => k === profileKey(u)).length === 1);
+    slot.replaceChildren(memberTable(users, access), ready.length ? h('div', {}, btn(`아직 안 연 학생 ${ready.length}명 기록 열기`, () => update(col('record_access'), Object.fromEntries(ready.map((u) => [u.id, profileKey(u)]))), { cls: 'small', yes: '모두 맞아요', done: '기록을 열었어요.',
+      ask: `학생에게 자기 상벌점과 출석을 보여 줄까요?\n번호와 이름이 본인이 맞는지 확인해 주세요.\n\n${ready.map((u) => keyText(profileKey(u))).join('\n')}` })) : '');
+  };
+  listen(query(at('users'), orderByChild('schoolId'), equalTo(state.profile.schoolId)), (s) => { users = list(s); draw(); });
+  listen(col('record_access'), (s) => { access = s.val() || {}; draw(); });
+  return card(null, slot);
+}
+const memberTable = (users, access) => table(['이름', '학년·반·번호', '역할', '기록 보기', ''], users.map((u) => {
+  const me = u.id === state.user.uid, now = access[u.id];
   return [u.displayName, u.role === 'teacher' ? '–' : h('span', {}, student(u.grade, u.classNum, u.num), ' ', btn('✏️', () => editClass(u), { cls: 'small icon', 'aria-label': `${u.displayName} 학년과 반 바꾸기` })), me ? tag('나 · 교사') : h('select', { 'aria-label': `${u.displayName} 역할`, onchange: (e) => run(() => update(at(`users/${u.id}`), { role: e.target.value }), '역할을 바꿨어요.') }, Object.entries(ROLES).map(([k, t]) => h('option', { value: k, selected: k === u.role }, t))),
-    !me && btn('내보내기', () => remove(at(`users/${u.id}`)), { cls: 'small danger', ask: `${u.displayName} 님을 학교에서 내보낼까요?` })];
-}))));
+    u.role === 'teacher' ? '–' : h('div', { cls: 'row' }, btn(now ? `✓ ${keyText(now)}` : '열기', () => openRecords(u, now, access), { cls: 'small', 'aria-label': `${u.displayName} 기록 보기 정하기` }), now && btn('닫기', () => drop('record_access', u.id), { cls: 'small plain', yes: '닫기', ask: `${u.displayName} 님이 자기 기록을 못 보게 할까요?\n\n기록은 지워지지 않아요.`, done: '기록을 닫았어요.' })),
+    !me && btn('내보내기', () => update(at('/'), { [`users/${u.id}`]: null, [`record_access/${state.profile.schoolId}/${u.id}`]: null }), { cls: 'small danger', ask: `${u.displayName} 님을 학교에서 내보낼까요?` })];
+}));
 
 // 이름, 순서, 색은 앱의 메뉴(MainActivity.kt)와 같습니다.
 export const PAGES = {
@@ -526,6 +576,7 @@ export const PAGES = {
   uniform: { title: '🧥 교복 점검', accent: 'amber', role: 'leader', draw: checkPage('uniform_checks', [['착용', 'ok'], ['미착용', 'bad']]) },
   attendance: { title: '📝 출석 점검', accent: 'green', role: 'leader', draw: checkPage('attendances', [['출석', 'ok'], ['지각', 'warn'], ['결석', 'bad']]) },
   merits: { title: '⭐ 상벌점 가감', accent: 'purple', role: 'teacher', draw: merits },
+  records: { title: '📋 내 기록', accent: 'cyan', notFor: 'teacher', draw: records },
   cleaning: { title: '🧹 청소 당번', accent: 'red', draw: cleaning },
   funds: { title: '💰 학급 장부', accent: 'cyan', role: 'staff', draw: funds },
   votes: { title: '🗳️ 투표 안건', accent: 'magenta', draw: votes },
