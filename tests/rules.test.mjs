@@ -160,6 +160,13 @@ test('자리 배치는 그 반이 보고, 반장은 자기 반만 저장한다',
   await ok(set(at('t', two), v)); await no(get(at('s', two))); await no(get(at('l', two))); await ok(get(at('f', two)));
   await no(set(at('t'), { ...v, cols: 11 })); await no(set(at('t', 'zz'), v)); await no(remove(at('s'))); await ok(remove(at('l')));
 });
+test('공지사항은 그 학교 모두가 읽고 교사만 쓴다', async () => {
+  const at = (uid, id = '/1') => ref(as(uid), `notices/A${id}`), v = { id: 1, schoolId: 'A', title: '제목', content: '내용', pinned: false, authorName: 't', date: '2026-12-25' };
+  for (const uid of ['s', 'l', 'f', 'x', undefined]) await no(set(at(uid), v));
+  await ok(set(at('t'), v)); for (const uid of ['s', 'l', 'f', 't']) await ok(get(at(uid, ''))); await no(get(at('x', ''))); await no(get(at(undefined, '')));
+  for (const bad of [{ title: '' }, { title: '가'.repeat(81) }, { content: '' }, { content: '가'.repeat(3001) }, { pinned: '1' }, { schoolId: 'B' }, { date: '어제' }]) await no(set(at('t'), { ...v, ...bad }));
+  await no(set(at('t', '/abc'), v)); await ok(update(at('t'), { pinned: true })); await no(update(at('s'), { title: 'z' })); await no(remove(at('s'))); await no(remove(at('f'))); await ok(remove(at('t')));
+});
 const G = { id: 1766570000001, schoolId: 'A', title: 'g', ownerUid: 's', membersData: 's' }, gid = String(G.id), work = { schoolId: 'A', gid, projectId: G.id, taskName: 't', status: '대기' };
 test('모둠 자료는 만든 사람, 승인된 모둠원, 교사만 바꾼다', async () => {
   await ok(set(ref(as('s'), `project_groups/A/${gid}`), G));

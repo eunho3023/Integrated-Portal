@@ -948,6 +948,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // -------------------------------------------------------------
+    // NOTICES
+    // -------------------------------------------------------------
+    /** 아직 받지 못했으면 null 입니다. */
+    val notices: StateFlow<List<Notice>?> = snapshotFlow { effectiveSchoolId to currentUser?.uid }.flatMapLatest { (school, _) ->
+        if (school.isEmpty()) flowOf(null) else flow<List<Notice>?> {
+            emit(null)
+            emitAll(repository.noticesFlow(school).catch { Log.w("MainViewModel", "공지를 읽지 못함", it); emit(emptyList()) })
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** 저장이 끝나야 [onSaved] 를 부릅니다. 실패하면 쓰던 글이 창에 남습니다. */
+    fun saveNotice(notice: Notice, isNew: Boolean, onSaved: () -> Unit) {
+        if (!allow(isTeacher(), "교사")) return
+        val school = effectiveSchoolId
+        viewModelScope.launch {
+            saveOnline("공지", if (isNew) "📢 공지를 올렸어요." else "📢 공지를 고쳤어요.", "❌ 공지를 저장할 권한이 없어요.") { repository.saveNotice(school, notice); onSaved() }
+        }
+    }
+
+    fun deleteNotice(notice: Notice) {
+        if (!allow(isTeacher(), "교사")) return
+        val school = effectiveSchoolId
+        viewModelScope.launch {
+            saveOnline("공지", "🗑 공지를 삭제했어요.", "❌ 공지를 삭제할 권한이 없어요.") { repository.deleteNotice(school, notice.id) }
+        }
+    }
+
+    // -------------------------------------------------------------
     // LOST & FOUND OPERATIONS
     // -------------------------------------------------------------
     fun addLostItem(name: String, location: String, date: String, photoBase64: String) {
