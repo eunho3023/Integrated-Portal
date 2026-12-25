@@ -616,6 +616,8 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
 // -----------------------------------------------------------------
 @Composable
 fun MeritCheckTab(viewModel: MainViewModel) {
+    var editing by remember { mutableStateOf<MeritLogEntity?>(null) }
+    editing?.let { MeritEditDialog(viewModel, it) { editing = null } }
     val meritLogs by viewModel.meritLogs.collectAsState()
 
     var logGrade by remember { mutableStateOf("1학년") }
@@ -856,9 +858,9 @@ fun MeritCheckTab(viewModel: MainViewModel) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(Modifier.weight(1f)) {
                             Text("${log.grade} ${log.classNum} ${log.num}번 ${log.name}", color = SpaceText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text(log.reason, color = SpaceTextSoft, fontSize = 11.sp)
+                            Text("${log.reason} · ${log.date}", color = SpaceTextSoft, fontSize = 11.sp)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -868,6 +870,9 @@ fun MeritCheckTab(viewModel: MainViewModel) {
                                 fontSize = 13.sp
                             )
                             Spacer(modifier = Modifier.width(10.dp))
+                            IconButton(onClick = { editing = log }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.Edit, contentDescription = "${log.name} 상벌점 기록 고치기", tint = NeonPurple, modifier = Modifier.size(16.dp))
+                            }
                             key(log.id) { IconButton(onClick = askBeforeClear("${log.name} · ${log.reason} · ${log.score}점", "이 기록을 삭제할까요?", "삭제") { viewModel.deleteMeritLog(log) }, modifier = Modifier.size(24.dp)) {
                                 Icon(Icons.Default.Delete, contentDescription = "${log.name} 상벌점 기록 삭제", tint = NeonRed, modifier = Modifier.size(16.dp))
                             } }
