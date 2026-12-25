@@ -45,7 +45,8 @@ fun RentalScreen(
     var rentNum by remember { mutableStateOf("") }
     var rentName by remember { mutableStateOf("") }
     var rentItem by remember { mutableStateOf("") }
-    var rentReturnDate by remember { mutableStateOf(viewModel.todayDateString) }
+    var pickedReturnDate by remember { mutableStateOf<String?>(null) } // 고르지 않았으면 오늘
+    val rentReturnDate = pickedReturnDate ?: viewModel.todayDateString
 
     // Dialog state
     var showAddItemDialog by remember { mutableStateOf(false) }
@@ -322,7 +323,7 @@ fun RentalScreen(
                             context,
                             { _, year, month, dayOfMonth ->
                                 val formattedDate = String.format("%04d-%02d-%02d", year, month + 1, dayOfMonth)
-                                rentReturnDate = formattedDate
+                                pickedReturnDate = formattedDate
                             },
                             calendar.get(Calendar.YEAR),
                             calendar.get(Calendar.MONTH),

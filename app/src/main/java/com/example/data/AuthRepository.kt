@@ -74,6 +74,19 @@ class AuthRepository {
         val schoolId = invite?.child("schoolId")?.value?.toString()
             ?: throw UserMessageException("초대 코드를 찾을 수 없어요. 다시 확인해 주세요.")
         saveProfile(displayName, "student", schoolId, grade, classNum, num, code)
+        // 자기가 만든 학교로 돌아온 사람은 다시 교사가 됩니다. web/js/auth.js 의 join 과 같습니다.
+        val uid = requireUid()
+        if (root.child("schools").child(schoolId).child("ownerUid").get().awaitTask()?.value == uid) setMemberRole(uid, "teacher")
+    }
+
+    /** 하나뿐인 교사가 떠나면 학교를 관리할 사람이 없으므로 막습니다. 혼자 있는 학교는 떠날 수 있습니다. web/js/auth.js 와 같습니다. */
+    suspend fun keepTeacher() {
+        val uid = requireUid()
+        val me = root.child("users").child(uid).get().awaitTask()
+        if (me?.child("role")?.value != "teacher") return
+        val others = root.child("users").orderByChild("schoolId").equalTo(me.child("schoolId").value.toString()).get().awaitTask()?.children?.filter { it.key != uid }.orEmpty()
+        if (others.isNotEmpty() && others.none { it.child("role").value == "teacher" })
+            throw UserMessageException("이 학교에 교사가 한 분뿐이에요. 홈의 학교 관리에서 다른 분을 먼저 교사로 정해 주세요.")
     }
 
     /** 만든 사람이 그 학교의 교사가 됩니다. */
@@ -142,6 +155,7 @@ class AuthRepository {
     suspend fun deleteAccount(schoolId: String, password: String) {
         val user = auth.currentUser ?: throw UserMessageException("먼저 로그인해 주세요.")
         user.reauthenticate(EmailAuthProvider.getCredential(user.email.orEmpty(), if (user.email.orEmpty().endsWith(OLD_ID_DOMAIN)) oldPassword(password) else password)).awaitTask()
+        keepTeacher()
         erase(schoolId, user.uid)
         user.delete().awaitTask()
     }

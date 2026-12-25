@@ -1,5 +1,6 @@
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, signOut, EmailAuthProvider, reauthenticateWithCredential, deleteUser } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import { auth, at, get, set, update, state } from './db.js';
+import { query, orderByChild, equalTo } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
+import { auth, at, get, set, update, state, list } from './db.js';
 import { h, form, field, card, btn, run, empty, clockCard, formBox } from './ui.js';
 import { findSchools } from './neis.js';
 
@@ -55,6 +56,14 @@ async function join(d) {
   const invite = (await get(at(`invite_codes/${code}`))).val();
   if (!invite) throw new Error('초대 코드를 찾을 수 없어요. 다시 확인해 주세요.');
   await saveProfile(d, 'student', invite.schoolId, code);
+  // 자기가 만든 학교로 돌아온 사람은 다시 교사가 됩니다. 앱의 AuthRepository.joinSchool 과 같습니다.
+  if ((await get(at(`schools/${invite.schoolId}/ownerUid`))).val() === state.user.uid) await update(at(`users/${state.user.uid}`), { role: 'teacher' });
+}
+// 하나뿐인 교사가 떠나면 학교를 관리할 사람이 없으므로 막습니다. 혼자 있는 학교는 떠날 수 있습니다.
+async function keepTeacher() {
+  if (state.profile?.role !== 'teacher') return;
+  const others = list(await get(query(at('users'), orderByChild('schoolId'), equalTo(state.profile.schoolId)))).filter((u) => u.id !== state.user.uid);
+  if (others.length && !others.some((u) => u.role === 'teacher')) throw new Error('이 학교에 교사가 한 분뿐이에요. 구성원 메뉴에서 다른 분을 먼저 교사로 정해 주세요.');
 }
 async function create(d, school) {
   const schoolId = `sch_${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`, inviteCode = code8();
@@ -100,9 +109,9 @@ export function editProfile() {
   lock();
   formBox('✏️ 회원 정보 수정', [field('이름', 'displayName', { maxlength: 30, value: p.displayName, wide: true, autocomplete: 'name' }), field('전화번호 (선택)', 'phoneNumber', { type: 'tel', maxlength: 20, required: false, value: p.phoneNumber, wide: true, autocomplete: 'tel' }),
     room, number('번호', 'num', 60), p.role !== 'teacher' && h('p', { cls: 'muted wide' }, '학년과 반은 선생님이 바꿔 줄 수 있어요.'),
-    field('다른 학교 초대 코드 (선택)', 'code', { maxlength: 8, required: false, wide: true, autocapitalize: 'characters', oninput: (e) => lock(e.target.value.trim()) }), h('p', { cls: 'muted wide' }, '초대 코드를 적으면 그 학교로 옮기고, 역할은 학생이 돼요.')], '저장하기', async (d) => {
+    field('다른 학교 초대 코드 (선택)', 'code', { maxlength: 8, required: false, wide: true, autocapitalize: 'characters', oninput: (e) => lock(e.target.value.trim()) }), h('p', { cls: 'muted wide' }, '초대 코드를 적으면 그 학교로 옮기고, 역할은 학생이 돼요. 내가 만든 학교로 돌아갈 때만 교사가 돼요.')], '저장하기', async (d) => {
     d.grade ??= p.grade || 1; d.classNum ??= p.classNum || 1; // 잠긴 칸은 값이 오지 않습니다.
-    if (moving(d.code)) await join(d);
+    if (moving(d.code)) { await keepTeacher(); await join(d); }
     await update(at(`users/${state.user.uid}`), { displayName: d.displayName, phoneNumber: d.phoneNumber, grade: clean(d.grade), classNum: clean(d.classNum), num: clean(d.num) });
   }, { done: '회원 정보를 고쳤어요.', extra: mail && !mail.endsWith(OLD_ID) && btn('🔑 비밀번호 변경 메일 받기', () => sendPasswordResetEmail(auth, mail), { cls: 'small', done: '비밀번호를 바꾸는 메일을 보냈어요.' }) });
 }
@@ -111,6 +120,7 @@ export function withdraw() {
   formBox('회원 탈퇴', [h('p', { cls: 'wide' }, '계정과 회원 정보가 영구히 삭제되며 되돌릴 수 없어요. 학교에 남긴 기록은 그대로 남아요.'), field('비밀번호 확인', 'password', { type: 'password', wide: true, autocomplete: 'current-password' })], '탈퇴하기', async ({ password }) => {
     const user = state.user, old = user.email.endsWith(OLD_ID);
     await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old ? `ip:${password.trim()}` : password));
+    await keepTeacher();
     await update(at('/'), { [`users/${user.uid}`]: null, ...(state.profile && { [`record_access/${state.profile.schoolId}/${user.uid}`]: null, [`push_log/${state.profile.schoolId}/${user.uid}`]: null }) });
     await deleteUser(user);
   }, { danger: true, done: '탈퇴했어요. 이용해 주셔서 고마워요.' });

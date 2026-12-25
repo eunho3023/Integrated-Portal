@@ -289,7 +289,20 @@ const checkPage = (name, states) => (watch, listen) => {
     return update(at('/'), up);
   };
   const picker = classPicker(draw, !anyClass());
-  picker.append(h('input', { type: 'date', value: date, max: today(), 'aria-label': '날짜', onchange: (e) => { if (e.target.value) { date = e.target.value; draw(); } } }));
+  const dateBox = h('input', { type: 'date', value: date, max: today(), 'aria-label': '날짜', onchange: (e) => { if (e.target.value) { date = e.target.value; draw(); } } });
+  picker.append(dateBox);
+  // 화면을 켜 둔 채 날이 바뀌면, 오늘을 보고 있었을 때만 새 날짜로 넘깁니다.
+  let day = today();
+  const roll = () => {
+    if (!dateBox.isConnected) { clearInterval(timer); document.removeEventListener('visibilitychange', roll); return; }
+    const now = today();
+    if (now === day || document.querySelector('dialog[open]')) return; // 확인 창에 적힌 날짜와 저장하는 날짜가 달라지지 않게, 창이 닫힌 뒤에 넘깁니다.
+    dateBox.max = now;
+    if (date === day) { dateBox.value = date = now; draw(); }
+    day = now;
+  };
+  const timer = setInterval(roll, 5000);
+  document.addEventListener('visibilitychange', roll);
   const part = (n) => (anyClass() ? col(n) : query(col(n), orderByChild('classKey'), equalTo(classKey())));
   listen(part('roster_names'), (s) => { roster = list(s); draw(); });
   if (anyClass()) listen(col('roster_backups'), (s) => { backups = list(s); draw(); });

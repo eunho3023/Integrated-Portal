@@ -76,7 +76,9 @@ fun UniformCheckTab(viewModel: MainViewModel) {
     val rosterBackups by viewModel.rosterBackups.collectAsState()
     var pendingNames by remember { mutableStateOf<List<String>?>(null) }
 
-    var checkDate by remember { mutableStateOf(viewModel.todayDateString) }
+    // 날짜를 고르지 않았으면 언제나 오늘입니다. 앱을 켜 둔 채 날이 바뀌어도 어제에 머물지 않습니다.
+    var pickedDate by remember { mutableStateOf<String?>(null) }
+    val checkDate = pickedDate ?: viewModel.todayDateString
 
     val activeRoster = remember(roster, selectedGradeLocal, selectedClassLocal) { viewModel.getRosterForClass(selectedGradeLocal, selectedClassLocal) }
     val classChecks = checks.filter {
@@ -99,7 +101,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("📋 학급 점검 설정", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    DatePick(checkDate, viewModel.todayDateString, NeonAmber) { checkDate = it }
+                    DatePick(checkDate, viewModel.todayDateString, NeonAmber) { pickedDate = it.takeIf { d -> d != viewModel.todayDateString } }
                 }
 
                 Row(
@@ -135,7 +137,17 @@ fun UniformCheckTab(viewModel: MainViewModel) {
 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { viewModel.bulkSetUniformStatus(selectedGradeLocal, selectedClassLocal, "착용", checkDate) },
+                        onClick = { viewModel.bulkSetUniformStatus(selectedGradeLocal, selectedClassLocal, "착용", checkDate, onlyMissing = true) },
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonGreen.copy(alpha = 0.15f), contentColor = NeonGreen),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.height(34.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp)
+                    ) {
+                        Text("남은 학생 모두 착용", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    Button(
+                        onClick = askBeforeClear("$checkDate, $selectedGradeLocal $selectedClassLocal 학생이에요. 이미 점검한 학생도 바뀌어요.", "모두 '착용'(으)로 바꿀까요?", "바꾸기") { viewModel.bulkSetUniformStatus(selectedGradeLocal, selectedClassLocal, "착용", checkDate) },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonGreen.copy(alpha = 0.15f), contentColor = NeonGreen),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(34.dp),
@@ -145,7 +157,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                     }
 
                     Button(
-                        onClick = { viewModel.bulkSetUniformStatus(selectedGradeLocal, selectedClassLocal, "미착용", checkDate) },
+                        onClick = askBeforeClear("$checkDate, $selectedGradeLocal $selectedClassLocal 학생이에요. 이미 점검한 학생도 바뀌어요.", "모두 '미착용'(으)로 바꿀까요?", "바꾸기") { viewModel.bulkSetUniformStatus(selectedGradeLocal, selectedClassLocal, "미착용", checkDate) },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(34.dp),
@@ -417,7 +429,9 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
     var selectedGradeLocal by remember(anyClass, viewModel.myClassKey()) { mutableStateOf(viewModel.myGrade() + "학년") }
     var selectedClassLocal by remember(anyClass, viewModel.myClassKey()) { mutableStateOf(viewModel.myClass() + "반") }
 
-    var checkDate by remember { mutableStateOf(viewModel.todayDateString) }
+    // 날짜를 고르지 않았으면 언제나 오늘입니다. 앱을 켜 둔 채 날이 바뀌어도 어제에 머물지 않습니다.
+    var pickedDate by remember { mutableStateOf<String?>(null) }
+    val checkDate = pickedDate ?: viewModel.todayDateString
 
     val activeRoster = remember(roster, selectedGradeLocal, selectedClassLocal) { viewModel.getRosterForClass(selectedGradeLocal, selectedClassLocal) }
     val classChecks = attendances.filter {
@@ -441,7 +455,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("📋 학급 출결 설정", color = NeonGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    DatePick(checkDate, viewModel.todayDateString, NeonGreen) { checkDate = it }
+                    DatePick(checkDate, viewModel.todayDateString, NeonGreen) { pickedDate = it.takeIf { d -> d != viewModel.todayDateString } }
                 }
 
                 Row(
@@ -477,7 +491,17 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { viewModel.bulkSetAttendanceStatus(selectedGradeLocal, selectedClassLocal, "출석", checkDate) },
+                        onClick = { viewModel.bulkSetAttendanceStatus(selectedGradeLocal, selectedClassLocal, "출석", checkDate, onlyMissing = true) },
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonGreen.copy(alpha = 0.15f), contentColor = NeonGreen),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.height(34.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp)
+                    ) {
+                        Text("남은 학생 모두 출석", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    Button(
+                        onClick = askBeforeClear("$checkDate, $selectedGradeLocal $selectedClassLocal 학생이에요. 이미 점검한 학생도 바뀌어요.", "모두 '출석'(으)로 바꿀까요?", "바꾸기") { viewModel.bulkSetAttendanceStatus(selectedGradeLocal, selectedClassLocal, "출석", checkDate) },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonGreen.copy(alpha = 0.15f), contentColor = NeonGreen),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(34.dp),
