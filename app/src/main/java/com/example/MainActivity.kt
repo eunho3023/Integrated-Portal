@@ -129,6 +129,7 @@ fun AppScaffold() {
         "home-tab" to "🏠 홈",
         "notice-tab" to "📢 공지사항",
         "timetable-tab" to "📅 학급 시간표",
+        "schedule-tab" to "🗓️ 숙제·시험 일정",
         "vulnerability-tab" to "📒 오답노트",
         "qa-tab" to "🙋 실시간 수준별 Q&A 매칭",
         "project-tab" to "🤝 모둠 프로젝트 & 기여도",
@@ -190,7 +191,7 @@ fun AppScaffold() {
                                 "home-tab" -> NeonGreen
                                 "vulnerability-tab" -> NeonPurple
                                 "qa-tab", "rent-tab", "fund-tab", "project-tab" -> NeonCyan
-                                "suggest-tab", "vote-tab" -> NeonMagenta
+                                "suggest-tab", "vote-tab", "schedule-tab" -> NeonMagenta
                                 "uniform-tab", "seat-tab", "notice-tab" -> NeonAmber
                                 "attend-tab", "lost-tab" -> NeonGreen
                                 "merit-tab" -> NeonPurple
@@ -466,7 +467,7 @@ fun AppScaffold() {
                         "home-tab" -> NeonGreen
                         "vulnerability-tab" -> NeonPurple
                         "qa-tab", "rent-tab", "fund-tab", "project-tab" -> NeonCyan
-                        "suggest-tab", "vote-tab" -> NeonMagenta
+                        "suggest-tab", "vote-tab", "schedule-tab" -> NeonMagenta
                         "uniform-tab", "seat-tab", "notice-tab" -> NeonAmber
                         "attend-tab", "lost-tab" -> NeonGreen
                         "merit-tab" -> NeonPurple
@@ -977,6 +978,8 @@ fun HomeScreen(viewModel: MainViewModel) {
                 )
             }
         }
+
+        if (currentUser != null) com.example.ui.screens.HomeScheduleCard(viewModel)
 
         // Quick Access Cards Grid for Logged-In Users or Guidance Card
         if (currentUser != null) {

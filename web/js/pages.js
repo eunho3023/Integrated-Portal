@@ -74,9 +74,53 @@ function noticeHome(listen) {
 const notices = (watch) => [can('teacher') && h('div', {}, btn('📢 공지 쓰기', () => editNotice(), { cls: 'primary' })),
   watch(col('notices'), (s) => { const rows = byNotice(list(s)); return rows.length ? rows.map((n) => card(`${n.pinned ? '📌 ' : ''}${n.title}`, noticeInfo(n), h('p', { cls: 'pre' }, n.content),
     can('teacher') && h('div', { cls: 'row' }, btn('고치기', () => editNotice(n), { cls: 'small' }), btn('삭제', () => drop('notices', n.id), { cls: 'small danger', yes: '삭제', ask: `이 공지를 삭제할까요?\n\n${n.title}\n지우면 되돌릴 수 없어요.`, done: '공지를 삭제했어요.' })))) : card(null, empty('아직 공지가 없어요.')); })];
+/* ---------- 숙제·시험 일정 ---------- */
+// 반마다 따로 저장하고, 학교 전체 일정은 'all' 에 둡니다. 종류와 순서는 앱(ScheduleScreen.kt)과 같습니다.
+const KINDS = { 숙제: 'warn', 수행평가: '', 시험: 'bad', 행사: 'ok' };
+const daysLeft = (d) => Math.round((Date.parse(d) - Date.parse(today())) / 864e5);
+const dday = (d) => { const n = daysLeft(d); return n < 0 ? '지남' : n ? `D-${n}` : 'D-DAY'; };
+const byDate = (a) => a.sort((x, y) => x.date.localeCompare(y.date) || Number(x.id) - Number(y.id));
+const planRow = (p) => [h('div', { cls: 'row' }, tag(p.kind, KINDS[p.kind]), h('strong', {}, p.title), p.key === 'all' && tag('학교 전체')), h('span', { cls: 'muted' }, `${dday(p.date)} · ${p.date} (${'일월화수목금토'[new Date(`${p.date}T00:00`).getDay()] ?? '?'})`)];
+// 한 반과 학교 전체의 일정을 함께 듣고, 둘 다 받은 뒤에 그립니다.
+function listenPlans(listen, key, show) {
+  const got = {};
+  for (const k of ['all', key]) listen(col('schedules', k), (s) => { got[k] = list(s).map((p) => ({ ...p, key: k })); if (got.all && got[key]) show(byDate([...got.all, ...got[key]])); });
+}
+function planHome(listen) {
+  const slot = h('div', { cls: 'a-magenta' }); slot.style.display = 'none';
+  listenPlans(listen, `${state.profile.grade || '1'}학년-${state.profile.classNum || '1'}반`, (all) => {
+    const rows = all.filter((p) => daysLeft(p.date) >= 0);
+    slot.style.display = rows.length ? '' : 'none';
+    slot.replaceChildren(card('🗓️ 다가오는 일정', rows.slice(0, 3).map((p) => h('a', { href: '#plans', cls: 'notice' }, planRow(p))), rows.length > 3 && h('a', { href: '#plans' }, `모두 보기 (${rows.length}개)`)));
+  });
+  return slot;
+}
+function plans(watch, listen) {
+  const seen = new Map(), slot = h('div', { cls: 'stack' });
+  const mine = (p) => can('staff') || (can('leader') && p.key !== 'all');
+  const editPlan = (p) => { const id = p?.id ?? newId(), key = classKey();
+    formBox(p ? '✏️ 일정 고치기' : `🗓️ ${G()} ${C()} 일정 쓰기`, [field('종류', 'kind', { options: Object.keys(KINDS), value: p?.kind }), field('날짜', 'date', { type: 'date', max: '2099-12-31', value: p?.date ?? today() }), field('제목', 'title', { maxlength: 60, value: p?.title, wide: true, placeholder: '수학 익힘책 32쪽' }),
+      field('메모 (선택)', 'memo', { area: true, rows: 3, maxlength: 1000, required: false, value: p?.memo, wide: true }), !p && can('staff') && field('누구에게', 'scope', { options: [['', `${G()} ${C()}`], ['all', '학교 전체']], wide: true })], p ? '저장' : '올리기',
+    ({ kind, date, title, memo, scope }) => {
+      if (!title) throw new Error('제목을 적어 주세요.');
+      return set(col('schedules', `${p?.key ?? (scope || key)}/${id}`), { id: Number(id), schoolId: state.profile.schoolId, kind, date, title, memo, authorName: p?.authorName ?? state.profile.displayName });
+    }, { done: p ? '일정을 고쳤어요.' : '일정을 올렸어요.' }); };
+  const one = (p) => h('div', { cls: 'notice' }, planRow(p), p.memo && h('p', { cls: 'pre' }, p.memo), mine(p) && h('div', { cls: 'row' }, btn('고치기', () => editPlan(p), { cls: 'small', 'aria-label': `${p.title} 고치기` }),
+    btn('삭제', () => drop('schedules', `${p.key}/${p.id}`), { cls: 'small danger', 'aria-label': `${p.title} 삭제`, yes: '삭제', ask: `이 일정을 삭제할까요?\n\n${p.title}\n지우면 되돌릴 수 없어요.`, done: '일정을 삭제했어요.' })));
+  const draw = () => {
+    const all = seen.get(classKey());
+    if (!all) return slot.replaceChildren(empty('불러오는 중…'));
+    const next = all.filter((p) => daysLeft(p.date) >= 0), past = all.filter((p) => daysLeft(p.date) < 0).reverse();
+    slot.replaceChildren(card('🗓️ 다가오는 일정', next.length ? next.map(one) : empty('다가오는 일정이 없어요.')), ...(past.length ? [h('details', { cls: 'card' }, h('summary', {}, `지난 일정 ${past.length}개`), past.map(one))] : []));
+  };
+  const open = () => { const key = classKey(); draw(); if (!seen.has(key)) { seen.set(key, null); listenPlans(listen, key, (a) => { seen.set(key, a); if (key === classKey()) draw(); }); } };
+  const picker = classPicker(open, !anyClass()); open();
+  return [h('div', { cls: 'row between' }, picker, can('leader') && btn('🗓️ 일정 쓰기', () => editPlan(), { cls: 'primary' })), slot];
+}
 const home = (watch, listen) => [
   noticeHome(listen),
   clockCard(),
+  planHome(listen),
   can('teacher') && h('div', { cls: 'a-amber' }, card('👩‍🏫 학교 관리 · 초대 코드', h('div', { cls: 'row between' }, h('span', { cls: 'big' }, state.school.inviteCode),
     btn('코드 복사', () => navigator.clipboard.writeText(state.school.inviteCode), { done: '복사했어요.' })), empty('학생에게 이 코드를 알려 주세요. 가입한 뒤 구성원 메뉴에서 역할을 바꿀 수 있어요.'),
     h('div', {}, btn('새 코드 만들기', newInviteCode, { cls: 'small', yes: '새로 만들기', ask: '초대 코드를 새로 만들까요?\n\n지금 코드로는 더 이상 가입할 수 없어요. 이미 가입한 사람은 그대로예요.', done: '새 초대 코드를 만들었어요.' })))),
@@ -473,6 +517,7 @@ export const PAGES = {
   home: { title: '🏠 홈', accent: 'green', draw: home },
   notices: { title: '📢 공지사항', accent: 'amber', draw: notices },
   timetable: { title: '📅 학급 시간표', accent: 'red', draw: timetable },
+  plans: { title: '🗓️ 숙제·시험 일정', accent: 'magenta', draw: plans },
   wrong: { title: '📒 오답노트', accent: 'purple', draw: wrong },
   questions: { title: '🙋 실시간 수준별 Q&A 매칭', accent: 'cyan', draw: questions },
   projects: { title: '🤝 모둠 프로젝트 & 기여도', accent: 'cyan', draw: projects },

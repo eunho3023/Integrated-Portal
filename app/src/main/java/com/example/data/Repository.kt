@@ -24,6 +24,11 @@ suspend fun <T> Task<T>?.awaitTask(): T? = if (this == null) null else suspendCa
 /** 한 반의 자리. 폰 DB에는 저장하지 않습니다. */
 data class SeatPlan(val names: List<String>, val cols: Int)
 
+/** 숙제·시험 일정. [key] 는 반("1학년-1반")이나 학교 전체("all")입니다. 폰 DB에는 저장하지 않습니다. */
+data class Schedule(val id: Long, val key: String, val kind: String, val title: String, val memo: String, val date: String, val authorName: String) {
+    companion object { const val WHOLE_SCHOOL = "all" }
+}
+
 /** 학교 전체 공지. 폰 DB에는 저장하지 않습니다. */
 data class Notice(val id: Long, val title: String, val content: String, val pinned: Boolean, val authorName: String, val date: String)
 
@@ -255,6 +260,21 @@ class AppRepository(private val appDao: AppDao) {
     fun noticesFlow(schoolId: String): Flow<List<Notice>> = values(Fb.root.child("notices").child(schoolId)).map { s ->
         s.children.mapNotNull { c -> c.key?.toLongOrNull()?.let { Notice(it, c.str("title"), c.str("content"), c.child("pinned").value == true, c.str("authorName"), c.str("date")) } }
             .sortedWith(compareByDescending<Notice> { it.pinned }.thenByDescending { it.id })
+    }
+
+    // 숙제·시험 일정: 한 반과 학교 전체의 일정을 날짜 순서로 함께 읽습니다.
+    private fun schedules(schoolId: String, key: String) = Fb.root.child("schedules").child(schoolId).child(key)
+    suspend fun saveSchedule(schoolId: String, s: Schedule) {
+        schedules(schoolId, s.key).child(s.id.toString()).setValue(
+            mapOf("id" to s.id, "schoolId" to schoolId, "kind" to s.kind, "title" to s.title, "memo" to s.memo, "date" to s.date, "authorName" to s.authorName)
+        ).awaitTask()
+    }
+    suspend fun deleteSchedule(schoolId: String, s: Schedule) { schedules(schoolId, s.key).child(s.id.toString()).removeValue().awaitTask() }
+    fun schedulesFlow(schoolId: String, classKey: String): Flow<List<Schedule>> {
+        fun one(key: String) = values(schedules(schoolId, key)).map { all ->
+            all.children.mapNotNull { c -> c.key?.toLongOrNull()?.let { Schedule(it, key, c.str("kind"), c.str("title"), c.str("memo"), c.str("date"), c.str("authorName")) } }
+        }
+        return kotlinx.coroutines.flow.combine(one(Schedule.WHOLE_SCHOOL), one(classKey)) { a, b -> (a + b).sortedWith(compareBy({ it.date }, { it.id })) }
     }
 
     // 시간표
