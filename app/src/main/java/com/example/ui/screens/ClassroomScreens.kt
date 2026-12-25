@@ -52,6 +52,7 @@ fun ClassroomScreens(
     key(tabId) {
         Box(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             when (tabId) {
+                "schedule-tab" -> ScheduleTab(viewModel)
                 "notice-tab" -> NoticeTab(viewModel)
                 "clean-tab" -> CleanTab(viewModel)
                 "fund-tab" -> FundTab(viewModel)
@@ -677,17 +678,7 @@ fun SeatTab(viewModel: MainViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("🪑 자리 배치표 제어", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 15.sp)
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(Triple(grade, "학년", 6), Triple(classNum, "반", 20)).forEach { (now, unit, max) ->
-                Box(modifier = Modifier.weight(1f)) {
-                    var expanded by remember { mutableStateOf(false) }
-                    OutlinedButton(onClick = { expanded = true }, enabled = viewModel.isStaffUp(), modifier = Modifier.fillMaxWidth()) { Text("$now$unit", color = SpaceText) }
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        (1..max).forEach { n -> DropdownMenuItem(text = { Text("$n$unit") }, onClick = { expanded = false; if (unit == "학년") viewModel.pickSeatClass("$n", classNum) else viewModel.pickSeatClass(grade, "$n") }) }
-                    }
-                }
-            }
-        }
+        ClassPick(grade, classNum, viewModel.isStaffUp(), viewModel::pickSeatClass)
 
         // 학생은 저장된 자리를 보기만 합니다.
         if (viewModel.isLeaderUp()) GlassmorphicCard(accentColor = NeonAmber) {

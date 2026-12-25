@@ -167,6 +167,15 @@ test('공지사항은 그 학교 모두가 읽고 교사만 쓴다', async () =>
   for (const bad of [{ title: '' }, { title: '가'.repeat(81) }, { content: '' }, { content: '가'.repeat(3001) }, { pinned: '1' }, { schoolId: 'B' }, { date: '어제' }]) await no(set(at('t'), { ...v, ...bad }));
   await no(set(at('t', '/abc'), v)); await ok(update(at('t'), { pinned: true })); await no(update(at('s'), { title: 'z' })); await no(remove(at('s'))); await no(remove(at('f'))); await ok(remove(at('t')));
 });
+test('일정은 그 반과 학교 전체 것만 보고, 반장은 자기 반만 적는다', async () => {
+  const at = (uid, k = '1학년-1반', id = '/1') => ref(as(uid), `schedules/A/${k}${id}`), two = '1학년-2반', v = { id: 1, schoolId: 'A', kind: '숙제', title: '수학', memo: '', authorName: 'l', date: '2026-12-28' };
+  await ok(set(at('l'), v)); await ok(update(at('l'), { title: '영어' })); await no(set(at('s'), v)); await no(set(at('l', two), v)); await no(set(at('l', 'all'), v)); await no(set(at('x'), v));
+  for (const uid of ['f', 't']) for (const k of [two, 'all']) await ok(set(at(uid, k), v));
+  for (const uid of ['s', 'l', 'f', 't']) { await ok(get(at(uid, '1학년-1반', ''))); await ok(get(at(uid, 'all', ''))); }
+  for (const uid of ['s', 'l']) await no(get(at(uid, two, ''))); await ok(get(at('f', two, ''))); await no(get(at('x', 'all', ''))); await no(get(at(undefined, 'all', ''))); await no(get(ref(as('s'), 'schedules/A')));
+  for (const bad of [{ title: '' }, { title: '가'.repeat(61) }, { memo: '가'.repeat(1001) }, { kind: '기타' }, { date: '내일' }, { schoolId: 'B' }]) await no(set(at('t'), { ...v, ...bad }));
+  await no(set(at('t', 'zz'), v)); await no(remove(at('s'))); await no(remove(at('l', two))); await ok(remove(at('l'))); await ok(remove(at('t', 'all')));
+});
 const G = { id: 1766570000001, schoolId: 'A', title: 'g', ownerUid: 's', membersData: 's' }, gid = String(G.id), work = { schoolId: 'A', gid, projectId: G.id, taskName: 't', status: '대기' };
 test('모둠 자료는 만든 사람, 승인된 모둠원, 교사만 바꾼다', async () => {
   await ok(set(ref(as('s'), `project_groups/A/${gid}`), G));

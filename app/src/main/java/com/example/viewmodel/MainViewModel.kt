@@ -106,6 +106,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var selectedMealDateFormatted by mutableStateOf(SimpleDateFormat("yyyy년 MM월 dd일 (E)", Locale.KOREAN).format(Date()))
 
     /** 교사와 학생회가 고른 반. 나머지는 자기 반만 봅니다. */
+    private var schedulePick by mutableStateOf<Pair<String, String>?>(null)
     private var seatPick by mutableStateOf<Pair<String, String>?>(null)
     /** 아직 저장하지 않은 자리 */
     var seatDraft by mutableStateOf<SeatPlan?>(null)
@@ -174,7 +175,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (isNewLogin || roleChanged) applyRoleAccess()
                 if (needsSchool) isAuthModalVisible = true
                 if (isNewLogin) {
-                    seatDraft = null; seatPick = null
+                    seatDraft = null; seatPick = null; schedulePick = null
                     isAuthModalVisible = false
                     showToast("👤 ${profile?.displayName}님 환영합니다!")
                 }
@@ -944,6 +945,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val school = effectiveSchoolId; val key = seatKey()
         viewModelScope.launch {
             saveOnline("자리 목록", "자리 배치를 지웠어요.", "❌ 자리 배치를 지울 권한이 없어요.") { repository.saveSeats(school, key, null) }
+        }
+    }
+
+    // -------------------------------------------------------------
+    // SCHEDULES
+    // -------------------------------------------------------------
+    fun scheduleClass(): Pair<String, String> = schedulePick?.takeIf { isStaffUp() } ?: (myGrade() to myClass())
+    fun pickScheduleClass(grade: String, classNum: String) { schedulePick = grade to classNum }
+    fun scheduleKey() = scheduleClass().let { (g, c) -> "${g}학년-${c}반" }
+
+    private fun schedulesOf(key: () -> String): StateFlow<List<Schedule>?> = snapshotFlow { Triple(effectiveSchoolId, currentUser?.uid, key()) }.flatMapLatest { (school, _, k) ->
+        if (school.isEmpty()) flowOf(null) else flow<List<Schedule>?> {
+            emit(null)
+            emitAll(repository.schedulesFlow(school, k).catch { Log.w("MainViewModel", "일정을 읽지 못함", it); emit(emptyList()) })
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    /** 고른 반의 일정. 아직 받지 못했으면 null 입니다. */
+    val schedules: StateFlow<List<Schedule>?> = schedulesOf { scheduleKey() }
+    /** 홈에 보이는 내 반의 일정 */
+    val mySchedules: StateFlow<List<Schedule>?> = schedulesOf { myClassKey() }
+
+    fun canEditSchedule(s: Schedule): Boolean = isStaffUp() || (isLeaderUp() && s.key != Schedule.WHOLE_SCHOOL)
+
+    /** 저장이 끝나야 [onSaved] 를 부릅니다. 실패하면 쓰던 글이 창에 남습니다. */
+    fun saveSchedule(schedule: Schedule, isNew: Boolean, onSaved: () -> Unit) {
+        if (!allow(isLeaderUp(), "반장·실장")) return
+        val school = effectiveSchoolId
+        viewModelScope.launch {
+            saveOnline("일정", if (isNew) "🗓️ 일정을 올렸어요." else "🗓️ 일정을 고쳤어요.", "❌ 일정을 저장할 권한이 없어요.") { repository.saveSchedule(school, schedule); onSaved() }
+        }
+    }
+
+    fun deleteSchedule(schedule: Schedule) {
+        if (!allow(isLeaderUp(), "반장·실장")) return
+        val school = effectiveSchoolId
+        viewModelScope.launch {
+            saveOnline("일정", "🗑 일정을 삭제했어요.", "❌ 일정을 삭제할 권한이 없어요.") { repository.deleteSchedule(school, schedule) }
         }
     }
 
