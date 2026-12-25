@@ -209,11 +209,13 @@ fun AiLearningScreen(
             // Wrong Answer Item List
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 filteredList.forEach { item ->
-                    WrongAnswerCard(
-                        item = item,
-                        onDeleteClick = { viewModel.deleteWrongAnswer(item) },
-                        onDetailClick = { selectedItemForDetail = item }
-                    )
+                    key(item.id) {
+                        WrongAnswerCard(
+                            item = item,
+                            onDeleteClick = askBeforeClear(item.problemTitle, "이 오답을 삭제할까요?", "삭제") { viewModel.deleteWrongAnswer(item) },
+                            onDetailClick = { selectedItemForDetail = item }
+                        )
+                    }
                 }
             }
         }

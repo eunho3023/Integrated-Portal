@@ -159,9 +159,9 @@ fun CleanTab(viewModel: MainViewModel) {
 
                             Spacer(modifier = Modifier.width(6.dp))
 
-                            IconButton(onClick = { viewModel.deleteCleanZone(zone) }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.Delete, contentDescription = null, tint = NeonRed, modifier = Modifier.size(16.dp))
-                            }
+                            key(zone.id) { IconButton(onClick = askBeforeClear(zone.zone, "이 청소 구역을 삭제할까요?", "삭제") { viewModel.deleteCleanZone(zone) }, modifier = Modifier.size(24.dp)) {
+                                Icon(Icons.Default.Delete, contentDescription = "${zone.zone} 구역 삭제", tint = NeonRed, modifier = Modifier.size(16.dp))
+                            } }
                         }
                     }
 
@@ -434,9 +434,9 @@ fun FundTab(viewModel: MainViewModel) {
                                     fontSize = 13.5.sp
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
-                                IconButton(onClick = { viewModel.deleteFund(item) }, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.Delete, contentDescription = null, tint = NeonRed, modifier = Modifier.size(16.dp))
-                                }
+                                key(item.id) { IconButton(onClick = askBeforeClear("${item.type} · ${item.title} · ${item.amount.toLocaleString()}원", "이 내역을 삭제할까요?", "삭제") { viewModel.deleteFund(item) }, modifier = Modifier.size(24.dp)) {
+                                    Icon(Icons.Default.Delete, contentDescription = "${item.title} 내역 삭제", tint = NeonRed, modifier = Modifier.size(16.dp))
+                                } }
                             }
                         }
 
@@ -823,7 +823,7 @@ fun LostTab(viewModel: MainViewModel) {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val context = LocalContext.current
 
-    var photo by remember { mutableStateOf("") }
+    var photo by remember { mutableStateOf<com.example.data.LostPhotoData?>(null) }
     var reading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -916,9 +916,9 @@ fun LostTab(viewModel: MainViewModel) {
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                    Text(if (reading) "읽는 중…" else if (photo.isEmpty()) "📷 사진 넣기 (선택)" else "📷 사진 바꾸기", color = NeonGreen, fontSize = 12.sp)
+                    Text(if (reading) "읽는 중…" else if (photo == null) "📷 사진 넣기 (선택)" else "📷 사진 바꾸기", color = NeonGreen, fontSize = 12.sp)
                 }
-                if (photo.isNotEmpty()) TextButton(onClick = { photo = "" }) { Text("사진 빼기", color = SpaceTextSoft, fontSize = 12.sp) }
+                if (photo != null) TextButton(onClick = { photo = null }) { Text("사진 빼기", color = SpaceTextSoft, fontSize = 12.sp) }
             }
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -930,7 +930,7 @@ fun LostTab(viewModel: MainViewModel) {
                     }
                     if (reading) { viewModel.showToast("사진을 읽는 중이에요. 잠시 뒤 다시 눌러 주세요."); return@Button }
                     viewModel.addLostItem(lName, lLoc, lDate, photo)
-                    photo = ""
+                    photo = null
                     lName = ""
                     lLoc = ""
                     keyboardController?.hide()
@@ -984,7 +984,7 @@ fun LostTab(viewModel: MainViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            key(item.id) { LostPhoto(item) }
+                            key(item.id) { LostPhoto(viewModel, item) }
                             Text(item.name, color = SpaceText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             Text("📍 장소: ${item.location} · 습득: ${item.date}", color = SpaceTextSoft, fontSize = 11.5.sp)
                             if (isClaimed) {
@@ -1050,8 +1050,8 @@ fun LostTab(viewModel: MainViewModel) {
     }
 }
 
-/** 웹의 shrink(pages.js)와 같게 긴 쪽을 900px로 줄여 JPG로 만듭니다. */
-private fun shrinkPhoto(context: Context, uri: android.net.Uri): String {
+/** 웹의 shrink(pages.js)와 같게 긴 쪽이 900px인 큰 사진과 240px인 작은 사진을 JPG로 만듭니다. */
+private fun shrinkPhoto(context: Context, uri: android.net.Uri): com.example.data.LostPhotoData {
     val source = if (android.os.Build.VERSION.SDK_INT >= 28) {
         // 사진을 돌려 찍은 정보까지 반영합니다.
         android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
@@ -1068,23 +1068,46 @@ private fun shrinkPhoto(context: Context, uri: android.net.Uri): String {
         val k = minOf(1f, 900f / maxOf(b.width, b.height))
         android.graphics.Bitmap.createScaledBitmap(b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true)
     }
-    val out = java.io.ByteArrayOutputStream()
-    source.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, out)
-    return android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    fun jpg(b: android.graphics.Bitmap, quality: Int): String {
+        val out = java.io.ByteArrayOutputStream()
+        b.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
+        return android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    }
+    val s = minOf(1f, 240f / maxOf(source.width, source.height))
+    val small = android.graphics.Bitmap.createScaledBitmap(source, (source.width * s).toInt().coerceAtLeast(1), (source.height * s).toInt().coerceAtLeast(1), true)
+    return com.example.data.LostPhotoData(jpg(source, 75), jpg(small, 60))
 }
 
+private fun decodePhoto(base64: String) = runCatching {
+    val bytes = android.util.Base64.decode(base64.substringAfter("base64,"), android.util.Base64.DEFAULT)
+    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+}.getOrNull()
+
 @Composable
-private fun LostPhoto(item: LostItemEntity) {
+private fun LostPhoto(viewModel: MainViewModel, item: LostItemEntity) {
     if (item.photoBase64.isEmpty()) return
     val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, item.photoBase64) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = android.util.Base64.decode(item.photoBase64.substringAfter("base64,"), android.util.Base64.DEFAULT)
-                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-            }.getOrNull()
-        }
+        value = withContext(Dispatchers.IO) { decodePhoto(item.photoBase64) }
     }
-    image?.let { Image(it, contentDescription = "${item.name} 사진", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).padding(bottom = 8.dp).clip(RoundedCornerShape(8.dp))) }
+    var open by remember { mutableStateOf(false) }
+    if (open) {
+        var full by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+        var failed by remember { mutableStateOf(false) }
+        LaunchedEffect(item.id) {
+            full = viewModel.lostPhoto(item)?.let { withContext(Dispatchers.IO) { decodePhoto(it) } }
+            failed = full == null
+        }
+        AlertDialog(
+            onDismissRequest = { open = false }, containerColor = PanelSolid,
+            title = { Text(item.name, color = SpaceText, fontSize = 16.sp) },
+            text = {
+                full?.let { Image(it, contentDescription = "${item.name} 큰 사진", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth()) }
+                    ?: Text(if (failed) "큰 사진을 불러오지 못했어요." else "불러오는 중…", color = SpaceTextSoft, fontSize = 13.sp)
+            },
+            confirmButton = { TextButton(onClick = { open = false }) { Text("닫기", color = NeonGreen) } }
+        )
+    }
+    image?.let { Image(it, contentDescription = if (item.hasPhoto) "${item.name} 사진 크게 보기" else "${item.name} 사진", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().clickable(enabled = item.hasPhoto) { open = true }.heightIn(max = 220.dp).padding(bottom = 8.dp).clip(RoundedCornerShape(8.dp))) }
 }
 
 // Simple locale number formatting helper

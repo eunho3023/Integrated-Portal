@@ -156,7 +156,8 @@ data class LostItemEntity(
     val claimant: String,
     val photoBase64: String,
     val fileName: String,
-    val fileDataBase64: String
+    val fileDataBase64: String,
+    val hasPhoto: Boolean = false // true 면 photoBase64 는 작은 사진이고 큰 사진은 lost_photos 에 있습니다.
 )
 
 @Entity(tableName = "item_stocks")
@@ -164,7 +165,8 @@ data class ItemStockEntity(
     @PrimaryKey val id: String, // schoolId-itemName
     val schoolId: String,
     val itemName: String,
-    val totalQty: Int
+    val totalQty: Int,
+    val rented: Int = 0 // 서버가 세어 둔 빌려준 개수. 학생은 대여 기록 대신 이것만 봅니다.
 )
 
 @Entity(tableName = "invite_codes")
@@ -232,7 +234,8 @@ data class ProjectTaskEntity(
     val roleCategory: String, // 총괄/리더, 자료조사, PPT제작, 발표, 보고서작성, 기타
     val dueDate: String,
     val status: String = "대기", // 대기, 진행중, 완료
-    val contributionWeight: Int = 3 // 1~5
+    val contributionWeight: Int = 3, // 1~5
+    val createdBy: String = "" // 만든 사람의 uid
 )
 
 @Entity(tableName = "project_resources")
@@ -249,7 +252,7 @@ data class ProjectResourceEntity(
 
 @Entity(tableName = "project_evaluations")
 data class ProjectEvaluationEntity(
-    @PrimaryKey val id: Long,
+    @PrimaryKey val id: String, // "모둠_평가한 사람 uid_팀원 이름". 예전 기록은 숫자입니다.
     val projectId: Long,
     val schoolId: String,
     val evaluatorName: String,
@@ -258,7 +261,8 @@ data class ProjectEvaluationEntity(
     val qualityScore: Int, // 1~5
     val collaborationScore: Int, // 1~5
     val comment: String,
-    val date: String
+    val date: String,
+    val evaluatorUid: String = ""
 )
 
 @Entity(tableName = "timetables")
@@ -274,14 +278,14 @@ data class TimetableEntity(
     val classroom: String = ""
 )
 
-@Entity(tableName = "friends")
-data class FriendEntity(
-    @PrimaryKey val id: String, // "myUid-friendUid"
-    val myUid: String,
-    val friendUid: String,
-    val friendName: String,
-    val friendPhone: String = "",
-    val addedAt: Long = System.currentTimeMillis()
-)
+/** 분실물 사진. [full] 은 누를 때만 받는 큰 사진, [small] 은 목록에 보이는 작은 사진입니다. */
+class LostPhotoData(val full: String, val small: String)
 
-
+/** 자기 평가는 빼고, 같은 사람이 같은 팀원을 여러 번 평가했으면 마지막 것만 셉니다. 웹의 fairEvals(pages.js)와 같습니다. */
+fun fairEvals(all: List<ProjectEvaluationEntity>): List<ProjectEvaluationEntity> {
+    fun at(e: ProjectEvaluationEntity) = if (e.evaluatorUid.isNotEmpty()) Long.MAX_VALUE else e.id.toLongOrNull() ?: 0L
+    return all.filter { x ->
+        x.evaluatorName != x.targetMemberName && (x.evaluatorUid.isNotEmpty() ||
+            all.none { it.evaluatorName == x.evaluatorName && it.targetMemberName == x.targetMemberName && at(it) > at(x) })
+    }
+}

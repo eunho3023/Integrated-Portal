@@ -183,9 +183,19 @@ class AppRepository(private val appDao: AppDao) {
 
     // 분실물
     fun getLostItemsFlow(schoolId: String): Flow<List<LostItemEntity>> = appDao.getLostItemsFlow(schoolId)
-    suspend fun insertLostItem(item: LostItemEntity) { appDao.insertLostItem(item); put("lost_items", item.schoolId, item.id, item) }
-    suspend fun deleteLostItem(item: LostItemEntity) { appDao.deleteLostItem(item); remove("lost_items", item.schoolId, listOf(item.id)) }
-    suspend fun clearLostItems(schoolId: String, ids: List<Long>) { appDao.clearLostItems(schoolId); remove("lost_items", schoolId, ids) }
+    /** 목록에는 작은 사진만 두고, 큰 사진은 lost_photos 에 따로 두어 누를 때만 받습니다. */
+    suspend fun addLostItem(item: LostItemEntity, fullPhoto: String) {
+        appDao.insertLostItem(item)
+        send("", mapOf<String, Any?>("lost_items/${item.schoolId}/${item.id}" to item) + if (item.hasPhoto) mapOf("lost_photos/${item.schoolId}/${item.id}" to fullPhoto) else emptyMap())
+    }
+    suspend fun lostPhoto(item: LostItemEntity): String? = Fb.root.child("lost_photos").child(item.schoolId).child(item.id.toString()).get().awaitTask()?.value as? String
+    suspend fun claimLostItem(item: LostItemEntity) {
+        appDao.insertLostItem(item)
+        send("lost_items/${item.schoolId}/${item.id}", mapOf("status" to item.status, "claimant" to item.claimant))
+    }
+    suspend fun deleteLostItem(item: LostItemEntity) { appDao.deleteLostItem(item); removeLost(item.schoolId, listOf(item.id)) }
+    suspend fun clearLostItems(schoolId: String, ids: List<Long>) { appDao.clearLostItems(schoolId); removeLost(schoolId, ids) }
+    private fun removeLost(schoolId: String, ids: List<Long>) = send("", ids.flatMap { listOf("lost_items/$schoolId/$it" to null, "lost_photos/$schoolId/$it" to null) }.toMap())
 
     // 오답노트: 본인만 읽습니다.
     fun getWrongAnswersFlow(schoolId: String): Flow<List<WrongAnswerEntity>> = appDao.getWrongAnswersFlow(schoolId)
@@ -217,7 +227,7 @@ class AppRepository(private val appDao: AppDao) {
         ))
     }
     /** 할 일·자료·평가도 함께 지워 주인 없는 기록이 남지 않게 합니다. */
-    suspend fun deleteProjectGroup(g: ProjectGroupEntity, children: Map<String, List<Long>>) {
+    suspend fun deleteProjectGroup(g: ProjectGroupEntity, children: Map<String, List<Any>>) {
         appDao.deleteProjectGroup(g)
         send("", mapOf<String, Any?>("project_groups/${g.schoolId}/${g.id}" to null) +
             children.flatMap { (name, ids) -> ids.map { "$name/${g.schoolId}/$it" to null } })
@@ -233,7 +243,8 @@ class AppRepository(private val appDao: AppDao) {
     fun getProjectTasksFlow(schoolId: String): Flow<List<ProjectTaskEntity>> = appDao.getProjectTasksFlow(schoolId)
     suspend fun insertProjectTask(task: ProjectTaskEntity) { appDao.insertProjectTask(task); put("project_tasks", task.schoolId, task.id, mapOf(
         "id" to task.id, "gid" to "${task.projectId}", "projectId" to task.projectId, "schoolId" to task.schoolId, "taskName" to task.taskName, "assigneeName" to task.assigneeName,
-        "roleCategory" to task.roleCategory, "dueDate" to task.dueDate, "status" to task.status, "contributionWeight" to task.contributionWeight)) }
+        "roleCategory" to task.roleCategory, "dueDate" to task.dueDate, "status" to task.status, "contributionWeight" to task.contributionWeight, "createdBy" to task.createdBy.ifEmpty { null })) }
+    suspend fun setTaskStatus(task: ProjectTaskEntity) { appDao.insertProjectTask(task); send("project_tasks/${task.schoolId}/${task.id}", mapOf("status" to task.status)) }
     suspend fun deleteProjectTask(task: ProjectTaskEntity) { appDao.deleteProjectTask(task); remove("project_tasks", task.schoolId, listOf(task.id)) }
 
     fun getProjectResourcesFlow(schoolId: String): Flow<List<ProjectResourceEntity>> = appDao.getProjectResourcesFlow(schoolId)
@@ -243,9 +254,10 @@ class AppRepository(private val appDao: AppDao) {
     suspend fun deleteProjectResource(r: ProjectResourceEntity) { appDao.deleteProjectResource(r); remove("project_resources", r.schoolId, listOf(r.id)) }
 
     fun getProjectEvaluationsFlow(schoolId: String): Flow<List<ProjectEvaluationEntity>> = appDao.getProjectEvaluationsFlow(schoolId)
-    suspend fun insertProjectEvaluation(e: ProjectEvaluationEntity) { appDao.insertProjectEvaluation(e); put("project_evaluations", e.schoolId, e.id, mapOf(
-        "id" to e.id, "gid" to "${e.projectId}", "projectId" to e.projectId, "schoolId" to e.schoolId, "evaluatorName" to e.evaluatorName, "targetMemberName" to e.targetMemberName,
-        "responsibilityScore" to e.responsibilityScore, "qualityScore" to e.qualityScore, "collaborationScore" to e.collaborationScore, "comment" to e.comment, "date" to e.date)) }
+    /** 한 사람이 팀원마다 하나만 남기도록 번호를 정합니다. 서버도 같은 번호인지 확인합니다. */
+    suspend fun saveProjectEvaluation(e: ProjectEvaluationEntity) { Fb.root.child("project_evaluations").child(e.schoolId).child(e.id).setValue(mapOf(
+        "gid" to "${e.projectId}", "projectId" to e.projectId, "schoolId" to e.schoolId, "evaluatorUid" to e.evaluatorUid, "evaluatorName" to e.evaluatorName, "targetMemberName" to e.targetMemberName,
+        "responsibilityScore" to e.responsibilityScore, "qualityScore" to e.qualityScore, "collaborationScore" to e.collaborationScore, "comment" to e.comment, "date" to e.date)).awaitTask() }
 
     // 자리 배치: 반마다 한 벌만 저장합니다. 지울 때는 null 을 보냅니다.
     suspend fun saveSeats(schoolId: String, classKey: String, seats: SeatPlan?) {

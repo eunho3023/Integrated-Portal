@@ -148,7 +148,7 @@ const home = (watch, listen) => [
       return rows.length ? rows.map((t) => h('div', { cls: 'row between' }, h('span', {}, `${t.period}교시`), h('strong', {}, t.subject))) : empty('오늘 등록된 수업이 없어요.');
     })),
     card('🗳️ 진행 중인 투표', watch(col('votes'), (s) => { const v = newest(list(s)).filter((x) => x.status === 'open' && inScope(x)); return v.length ? v.slice(0, 5).map((x) => h('a', { href: '#votes' }, x.question)) : empty('진행 중인 투표가 없어요.'); })),
-    card('📦 대여 중인 물품', watch(col('rentals'), (s) => { const r = list(s).filter((x) => x.status === '대여중'); const late = r.filter((x) => x.returnDate && x.returnDate < today()).length; return [h('span', { cls: 'big' }, `${r.length}건`), late ? tag(`반납일 지남 ${late}건`, 'bad') : null]; }))),
+    !can('leader') ? card('📦 대여 중인 물품', watch(col('item_stocks'), (s) => h('span', { cls: 'big' }, `${list(s).reduce((n, x) => n + (x.rented || 0), 0)}건`))) : card('📦 대여 중인 물품', watch(col('rentals'), (s) => { const r = list(s).filter((x) => x.status === '대여중'); const late = r.filter((x) => x.returnDate && x.returnDate < today()).length; return [h('span', { cls: 'big' }, `${r.length}건`), late ? tag(`반납일 지남 ${late}건`, 'bad') : null]; }))),
 ];
 
 /* ---------- 시간표 ---------- */
@@ -180,7 +180,8 @@ function timetable(watch, listen) {
 function rentals(watch, listen) {
   let stocks = [], rents = [], word = '', only = '대여중';
   const stockBox = h('div', { cls: 'stack' }), rentBox = h('div', { cls: 'stack' }), itemSel = h('select', { name: 'item', required: true });
-  const out = (name) => rents.filter((r) => r.item === name && r.status === '대여중').length;
+  // 누가 빌렸는지는 반장부터 봅니다. 학생은 서버가 세어 둔 개수(rented)만 받습니다.
+  const out = (name) => (can('leader') ? rents.filter((r) => r.item === name && r.status === '대여중').length : stocks.find((s) => s.itemName === name)?.rented || 0);
   const draw = () => {
     stockBox.replaceChildren(stocks.length ? h('div', { cls: 'row' }, stocks.map((s) => { const left = Math.max(0, s.totalQty - out(s.itemName));
       return h('div', { cls: `chip a-${left <= 0 ? 'red' : left <= Math.floor(s.totalQty * 0.2) ? 'amber' : 'green'}` }, h('strong', {}, s.itemName), h('b', {}, left), h('span', { cls: 'muted' }, `/ ${s.totalQty}`),
@@ -203,10 +204,10 @@ function rentals(watch, listen) {
     }
   };
   listen(col('item_stocks'), (s) => { stocks = list(s); draw(); });
-  listen(col('rentals'), (s) => { rents = list(s); draw(); });
+  if (can('leader')) listen(col('rentals'), (s) => { rents = list(s); draw(); });
   const week = new Date(); week.setDate(week.getDate() + 7);
   return [
-    card('📊 실시간 재고 현황', stockBox, can('leader') && form([field('물품 이름', 'itemName', { maxlength: 30, pattern: '[^.#$\\[\\]\\/]+', title: '. # $ [ ] / 는 쓸 수 없어요' }), field('전체 수량', 'totalQty', { type: 'number', min: 1, max: 9999 })], '추가·수량 변경',
+    card('📊 실시간 재고 현황', stockBox, !can('leader') && empty('빌리거나 반납할 때는 반장·실장이나 선생님께 말해 주세요.'), can('leader') && form([field('물품 이름', 'itemName', { maxlength: 30, pattern: '[^.#$\\[\\]\\/]+', title: '. # $ [ ] / 는 쓸 수 없어요' }), field('전체 수량', 'totalQty', { type: 'number', min: 1, max: 9999 })], '추가·수량 변경',
       (d) => {
         const id = `${state.profile.schoolId}-${d.itemName}`;
         if (Number(d.totalQty) < out(d.itemName)) throw new Error(`지금 ${out(d.itemName)}개를 빌려줬어요. 그보다 적게 줄일 수 없어요.`);
@@ -218,9 +219,9 @@ function rentals(watch, listen) {
       const id = newId();
       return move(d.item, 1, { [id]: { id, schoolId: state.profile.schoolId, ...classOf(d), item: d.item, rentDate: today(), returnDate: d.returnDate, status: '대여중' } });
     }, { done: '대여를 등록했어요.' })),
-    card('📋 대여 기록', h('div', { cls: 'row' }, h('input', { type: 'search', placeholder: '이름이나 물품 검색', 'aria-label': '검색', oninput: (e) => { word = e.target.value.trim(); draw(); } }),
+    can('leader') && card('📋 대여 기록', h('div', { cls: 'row' }, h('input', { type: 'search', placeholder: '이름이나 물품 검색', 'aria-label': '검색', oninput: (e) => { word = e.target.value.trim(); draw(); } }),
       h('select', { 'aria-label': '상태', onchange: (e) => { only = e.target.value; draw(); } }, ['대여중', '반납완료', '전체'].map((x) => h('option', {}, x)))), rentBox,
-      can('leader') && h('div', { cls: 'row' }, copyBtns('대여', () => [['학년', '반', '번호', '이름', '물품', '대여일', '반납예정일', '상태'], ...rents.map((r) => [r.grade, r.classNum, `${r.num}번`, r.name, r.item, r.rentDate, r.returnDate, r.status])]),
+      h('div', { cls: 'row' }, copyBtns('대여', () => [['학년', '반', '번호', '이름', '물품', '대여일', '반납예정일', '상태'], ...rents.map((r) => [r.grade, r.classNum, `${r.num}번`, r.name, r.item, r.rentDate, r.returnDate, r.status])]),
         clearBtn('rentals', () => rents, '우리 학교의 대여 기록을 모두 지우고, 빌려준 개수를 0으로 되돌려요.', () => Object.fromEntries(stocks.map((s) => [`item_stocks/${state.profile.schoolId}/${s.id}/rented`, 0]))))),
   ];
 }
@@ -433,8 +434,12 @@ async function removeProject(gid) {
     for (const x of list(await get(col(name)))) if (x.gid === gid) up[`${name}/${sid}/${x.id}`] = null;
   await update(at('/'), up);
 }
+// 자기 평가는 빼고, 같은 사람이 같은 팀원을 여러 번 평가했으면 마지막 것만 셉니다. 앱의 fairEvals(Models.kt)와 같습니다.
+const evalAt = (x) => (x.evaluatorUid ? Infinity : Number(x.id));
+const fairEvals = (evals) => evals.filter((x) => x.evaluatorName !== x.targetMemberName && (x.evaluatorUid || !evals.some((y) => y.evaluatorName === x.evaluatorName && y.targetMemberName === x.targetMemberName && evalAt(y) > evalAt(x))));
 // 앱의 기여도 계산(ProjectCollaborationScreen.kt)과 같습니다: 끝낸 할 일 50, 공유 자료 20, 동료 평점 30.
 function contributions(names, tasks, files, evals) {
+  evals = fairEvals(evals);
   const weight = (x) => Number(x.contributionWeight ?? 3), all = Math.max(1, tasks.reduce((n, x) => n + weight(x), 0));
   const rows = names.map((name) => {
     const mine = tasks.filter((x) => x.assigneeName === name), done = mine.filter((x) => x.status === '완료'), shared = files.filter((x) => x.uploaderName === name).length, ev = evals.filter((x) => x.targetMemberName === name);
@@ -456,7 +461,7 @@ function projects(watch, listen) {
     const me = state.user.uid, team = g.memberUids || {}, asks = Object.entries(g.joinRequests || {}), edit = own || !!team[me], at_ = (p) => col('project_groups', `${g.id}/${p}`);
     const accept = (uid, name) => { const names = g.membersData.split(',').map((m) => m.trim()).filter(Boolean);
       return patch('project_groups', g.id, { [`memberUids/${uid}`]: name, [`joinRequests/${uid}`]: null, membersData: (names.includes(name) ? names : [...names, name]).join(', ') }); };
-    const names = g.membersData.split(',').map((m) => m.trim()).filter(Boolean), docs = files.filter((x) => String(x.projectId) === g.id), marks = evals.filter((x) => String(x.projectId) === g.id);
+    const names = g.membersData.split(',').map((m) => m.trim()).filter(Boolean), docs = files.filter((x) => String(x.projectId) === g.id), marks = evals.filter((x) => String(x.projectId) === g.id), others = names.filter((n) => n !== state.profile.displayName && n !== team[me]);
     const score = (label, name) => field(label, name, { options: ['5', '4', '3', '2', '1'].map((x) => [x, `${'★'.repeat(x)} ${x}점`]) });
     return card(g.title, h('div', { cls: 'row' }, tag(g.subject), tag(`마감 ${g.dueDate}`, g.dueDate < today() ? 'bad' : 'warn'), tag(`${done}/${t.length} 완료`, 'ok')), empty(`모둠원: ${g.membersData}`), bar(t.length ? (done / t.length) * 100 : 0),
       own && asks.map(([uid, name]) => h('div', { cls: 'row' }, h('span', {}, `${name} 님이 참여를 신청했어요.`), btn('승인', () => accept(uid, name), { cls: 'small', done: '모둠원으로 추가했어요.' }), btn('거절', () => patch('project_groups', g.id, { [`joinRequests/${uid}`]: null }), { cls: 'small danger' }))),
@@ -464,9 +469,9 @@ function projects(watch, listen) {
       !own && h('div', { cls: 'row' }, team[me] ? btn('모둠 나가기', () => remove(at_(`memberUids/${me}`)), { cls: 'small', ask: '모둠에서 나갈까요?' })
         : g.joinRequests?.[me] ? [tag('승인을 기다리는 중', 'warn'), btn('신청 취소', () => remove(at_(`joinRequests/${me}`)), { cls: 'small' })]
           : [h('span', { cls: 'muted' }, '모둠원만 할 일을 고칠 수 있어요.'), btn('참여 신청', () => set(at_(`joinRequests/${me}`), state.profile.displayName), { cls: 'small', done: '참여를 신청했어요. 만든 사람이 승인하면 할 일을 고칠 수 있어요.' })]),
-      table(['할 일', '담당', '중요도', '마감', '상태', ''], t.map((x) => [[x.taskName, h('div', { cls: 'muted' }, x.roleCategory)], x.assigneeName, `⭐${x.contributionWeight ?? 3}`, x.dueDate, !edit ? tag(x.status) : h('select', { 'aria-label': `${x.taskName} 상태`, onchange: (e) => run(() => patch('project_tasks', x.id, { status: e.target.value }), '상태를 바꿨어요.') }, ['대기', '진행중', '완료'].map((o) => h('option', { selected: o === x.status }, o))), edit && btn('삭제', () => drop('project_tasks', x.id), { cls: 'small danger', ask: '할 일을 삭제할까요?' })]), '아직 할 일이 없어요.'),
+      table(['할 일', '담당', '중요도', '마감', '상태', ''], t.map((x) => [[x.taskName, h('div', { cls: 'muted' }, x.roleCategory)], x.assigneeName, `⭐${x.contributionWeight ?? 3}`, x.dueDate, !edit ? tag(x.status) : h('select', { 'aria-label': `${x.taskName} 상태`, onchange: (e) => run(() => patch('project_tasks', x.id, { status: e.target.value }), '상태를 바꿨어요.') }, ['대기', '진행중', '완료'].map((o) => h('option', { selected: o === x.status }, o))), (own || (edit && x.createdBy === me)) && btn('삭제', () => drop('project_tasks', x.id), { cls: 'small danger', ask: `할 일을 삭제할까요?\n\n${x.taskName}` })]), '아직 할 일이 없어요.'),
       edit && form([field('할 일', 'taskName', { maxlength: 60 }), field('담당', 'assigneeName', { options: g.membersData.split(',').map((m) => m.trim()).filter(Boolean) }), field('역할', 'roleCategory', { options: ['총괄/리더', '자료조사', 'PPT제작', '발표', '보고서작성', '기타'] }), field('마감', 'dueDate', { type: 'date', value: g.dueDate }), field('중요도', 'contributionWeight', { options: ['1', '2', '3', '4', '5'].map((x) => [x, `⭐ ${x}`]), value: '3' })], '할 일 추가',
-        (d) => add('project_tasks', { ...d, gid: g.id, projectId: Number(g.id), status: '대기', contributionWeight: Number(d.contributionWeight) }), { done: '할 일을 추가했어요.' }),
+        (d) => add('project_tasks', { ...d, createdBy: me, gid: g.id, projectId: Number(g.id), status: '대기', contributionWeight: Number(d.contributionWeight) }), { done: '할 일을 추가했어요.' }),
       fold(`${g.id}-progress`, '📅 팀원별 진행 현황', names.map((m) => { const mine = t.filter((x) => x.assigneeName === m), ok = mine.filter((x) => x.status === '완료').length, pc = mine.length ? Math.floor((ok / mine.length) * 100) : 0;
         return h('div', {}, h('div', { cls: 'row between' }, h('span', {}, `👤 ${m}`), h('span', { cls: 'muted' }, `${ok} / ${mine.length}건 완료 (${pc}%)`)), bar(pc)); })),
       fold(`${g.id}-files`, `📂 자료 & 링크 공유함 (${docs.length})`, docs.length ? newest([...docs]).map((x) => h('div', {}, h('div', { cls: 'row' }, h('strong', {}, x.title), tag(x.resourceType), h('span', { cls: 'muted' }, `${x.uploaderName} · ${x.date}`)),
@@ -476,8 +481,8 @@ function projects(watch, listen) {
           (d) => add('project_resources', { ...d, gid: g.id, projectId: Number(g.id), uploaderName: state.profile.displayName, date: today() }), { done: '자료를 공유했어요.' })),
       fold(`${g.id}-score`, '📊 기여도 & 상호평가', contributions(names, t, docs, marks).map((r) => h('div', {}, h('div', { cls: 'row between' }, h('strong', {}, `👤 ${r.name}`), h('span', {}, tag(r.badge, 'ok'), ` 기여도 ${r.percent.toFixed(1)}%`)), bar(r.percent),
         h('span', { cls: 'muted' }, `📌 과제 완료 ${r.done}/${r.total}건 · 📂 자료 공유 ${r.shared}건 · ⭐ 동료 평점 ${r.star.toFixed(1)}`), r.comments.map((c) => h('p', { cls: 'pre' }, `💬 ${c}`)))),
-        edit && names.length > 0 && form([field('평가할 팀원', 'targetMemberName', { options: names }), score('책임감 & 약속 준수', 'responsibilityScore'), score('성과물 완성도', 'qualityScore'), score('소통 및 협력', 'collaborationScore'), field('한 줄 피드백 (선택, 학교 사람들이 볼 수 있어요)', 'comment', { required: false, maxlength: 300, wide: true })], '상호평가 제출하기',
-          (d) => add('project_evaluations', { gid: g.id, projectId: Number(g.id), evaluatorName: state.profile.displayName, targetMemberName: d.targetMemberName, responsibilityScore: Number(d.responsibilityScore), qualityScore: Number(d.qualityScore), collaborationScore: Number(d.collaborationScore), comment: d.comment, date: today() }), { done: '평가를 제출했어요.' })),
+        edit && (others.length ? empty('팀원마다 평가 하나만 남아요. 다시 내면 새 평가로 바뀌어요.') : empty('평가할 다른 팀원이 없어요.')), edit && others.length > 0 && form([field('평가할 팀원', 'targetMemberName', { options: others }), score('책임감 & 약속 준수', 'responsibilityScore'), score('성과물 완성도', 'qualityScore'), score('소통 및 협력', 'collaborationScore'), field('한 줄 피드백 (선택, 학교 사람들이 볼 수 있어요)', 'comment', { required: false, maxlength: 300, wide: true })], '상호평가 제출하기',
+          (d) => set(col('project_evaluations', `${g.id}_${me}_${d.targetMemberName.replace(/[.#$[\]/]/g, '_')}`), { schoolId: state.profile.schoolId, gid: g.id, projectId: Number(g.id), evaluatorUid: me, evaluatorName: state.profile.displayName, targetMemberName: d.targetMemberName, responsibilityScore: Number(d.responsibilityScore), qualityScore: Number(d.qualityScore), collaborationScore: Number(d.collaborationScore), comment: d.comment, date: today() }), { done: '평가를 제출했어요.' })),
       own && h('div', {}, btn('프로젝트 삭제', () => removeProject(g.id), { cls: 'small danger', ask: '프로젝트와 할 일, 자료, 평가를 모두 삭제할까요?' })));
   }) : [card(null, empty('아직 프로젝트가 없어요.'))])));
   listen(col('project_groups'), (s) => { groups = list(s); draw(); });
@@ -518,23 +523,37 @@ function seats(watch, listen) {
 }
 
 /* ---------- 분실물 ---------- */
+// 목록에는 작은 사진(photoBase64)만 두고, 큰 사진은 lost_photos 에 따로 두어 누를 때만 받습니다.
 async function shrink(file) {
-  if (!file?.size) return '';
+  if (!file?.size) return ['', ''];
   const img = await createImageBitmap(file).catch(() => { throw new Error('사진을 읽을 수 없어요. JPG나 PNG로 올려 주세요.'); });
-  const k = Math.min(1, 900 / Math.max(img.width, img.height)), c = h('canvas', { width: Math.round(img.width * k), height: Math.round(img.height * k) });
-  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.75).split(',')[1];
+  return [[900, 0.75], [240, 0.6]].map(([max, quality]) => {
+    const k = Math.min(1, max / Math.max(img.width, img.height)), c = h('canvas', { width: Math.max(1, Math.round(img.width * k)), height: Math.max(1, Math.round(img.height * k)) });
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', quality).split(',')[1];
+  });
 }
+const jpg = (b64) => `data:image/jpeg;base64,${b64.replace(/^data:[^,]*,/, '')}`;
+async function bigPhoto(x) {
+  const full = (await get(col('lost_photos', x.id))).val();
+  if (!full) throw new Error('큰 사진을 찾을 수 없어요.');
+  const d = h('dialog', { 'aria-label': `${x.name} 사진`, onclose: () => d.remove() }, h('h2', {}, x.name), h('img', { cls: 'photo full', alt: `${x.name} 큰 사진`, src: jpg(full) }), h('div', { cls: 'row' }, h('button', { type: 'button', cls: 'plain', onclick: () => d.close() }, '닫기')));
+  document.body.append(d); d.showModal();
+}
+const dropLost = (x) => update(at('/'), Object.fromEntries(['lost_items', 'lost_photos'].map((n) => [`${n}/${state.profile.schoolId}/${x.id}`, null])));
 let lostRows = [];
 const lost = (watch) => [
-  can('leader') && h('div', {}, clearBtn('lost_items', () => lostRows, '우리 학교의 분실물 기록과 사진을 모두 지워요.')),
+  can('leader') && h('div', {}, clearBtn('lost_items', () => lostRows, '우리 학교의 분실물 기록과 사진을 모두 지워요.', () => Object.fromEntries(lostRows.map((x) => [`lost_photos/${state.profile.schoolId}/${x.id}`, null])))),
   watch(col('lost_items'), (s) => { const a = lostRows = newest(list(s)); return a.length ? h('div', { cls: 'grid' }, a.map((x) => card(x.name,
-    x.photoBase64 && h('img', { cls: 'photo', alt: `${x.name} 사진`, src: `data:image/jpeg;base64,${x.photoBase64.replace(/^data:[^,]*,/, '')}` }),
+    x.photoBase64 && (x.hasPhoto ? btn(h('img', { cls: 'photo', alt: `${x.name} 사진 크게 보기`, src: jpg(x.photoBase64) }), () => bigPhoto(x), { cls: 'thumb' }) : h('img', { cls: 'photo', alt: `${x.name} 사진`, src: jpg(x.photoBase64) })),
     h('div', { cls: 'row' }, x.status === '찾아감' ? tag('찾아감', 'ok') : tag('보관중', 'warn'), h('span', { cls: 'muted' }, `${x.location} · ${x.date}`), x.claimant && h('span', { cls: 'good' }, `찾아간 사람: ${x.claimant}`)),
-    can('leader') && h('div', { cls: 'row' }, x.status !== '찾아감' && btn('찾아감 처리', async () => { const n = await askBox('찾아간 사람 이름을 적어 주세요.', { input: true, yes: '찾아감 처리' }); if (n) await patch('lost_items', x.id, { status: '찾아감', claimant: n }); }, { cls: 'small' }), btn('삭제', () => drop('lost_items', x.id), { cls: 'small danger', ask: '이 분실물을 삭제할까요?' })))))
+    can('leader') && h('div', { cls: 'row' }, x.status !== '찾아감' && btn('찾아감 처리', async () => { const n = await askBox('찾아간 사람 이름을 적어 주세요.', { input: true, yes: '찾아감 처리' }); if (n) await patch('lost_items', x.id, { status: '찾아감', claimant: n }); }, { cls: 'small' }), btn('삭제', () => dropLost(x), { cls: 'small danger', ask: '이 분실물을 삭제할까요?' })))))
     : card(null, empty('등록된 분실물이 없어요.')); }),
   card('📥 분실물 습득 등록', form([field('물건', 'name', { maxlength: 40 }), field('주운 곳', 'location', { maxlength: 40 }), field('주운 날', 'date', { type: 'date', value: today(), max: today() }), field('사진 (선택)', 'photo', { type: 'file', accept: 'image/*', required: false })], '등록',
-    async (d) => add('lost_items', { name: d.name, location: d.location, date: d.date, status: '보관중', claimant: '', photoBase64: await shrink(d.photo), fileName: '', fileDataBase64: '' }), { done: '등록했어요.' })),
+    async (d) => {
+      const [full, small] = await shrink(d.photo), id = newId(), sid = state.profile.schoolId;
+      await update(at('/'), { [`lost_items/${sid}/${id}`]: { id, schoolId: sid, name: d.name, location: d.location, date: d.date, status: '보관중', claimant: '', photoBase64: small, hasPhoto: !!full, fileName: '', fileDataBase64: '' }, ...(full && { [`lost_photos/${sid}/${id}`]: full }) });
+    }, { done: '등록했어요.' })),
 ];
 
 /* ---------- 구성원 ---------- */

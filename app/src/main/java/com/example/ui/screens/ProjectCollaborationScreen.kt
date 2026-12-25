@@ -275,8 +275,10 @@ fun ProjectCollaborationScreen(viewModel: MainViewModel) {
                             )
                         }
 
-                        if (owns) IconButton(onClick = { viewModel.deleteProjectGroup(selectedGroup) }) {
-                            Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Group", tint = NeonRed)
+                        if (owns) key(selectedGroup.id) {
+                            IconButton(onClick = askBeforeClear("${selectedGroup.title}\n할 일, 자료, 평가도 함께 지워져요.", "프로젝트를 삭제할까요?", "삭제") { viewModel.deleteProjectGroup(selectedGroup) }) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "프로젝트 삭제", tint = NeonRed)
+                            }
                         }
                     }
 
@@ -360,6 +362,7 @@ fun ProjectCollaborationScreen(viewModel: MainViewModel) {
                 when (activeSubTab) {
                     "tasks" -> TasksSubTab(
                         canEdit = canEdit,
+                        canDelete = { viewModel.canDeleteTask(it) },
                         tasks = currentTasks,
                         groupMembers = selectedGroup.membersData.split(",").map { it.trim() },
                         onAddTaskClick = { showNewTaskModal = true },
@@ -381,7 +384,8 @@ fun ProjectCollaborationScreen(viewModel: MainViewModel) {
                         tasks = currentTasks,
                         resources = currentResources,
                         evaluations = currentEvaluations,
-                        currentUser = currentUser,
+                        canEdit = canEdit,
+                        isMe = { viewModel.isMyName(selectedGroup.id, it) },
                         onSubmitEval = { target, r, q, c, comment ->
                             viewModel.submitProjectEvaluation(
                                 selectedGroup.id, target, r, q, c, comment
@@ -431,6 +435,7 @@ fun ProjectCollaborationScreen(viewModel: MainViewModel) {
     // Modal 2: Add New Task
     if (showNewTaskModal && selectedGroup != null) {
         NewTaskDialog(
+            projectDueDate = selectedGroup.dueDate,
             groupMembers = selectedGroup.membersData.split(",").map { it.trim() },
             onDismiss = { showNewTaskModal = false },
             onCreate = { taskName, assignee, role, dueDate, weight ->
@@ -479,6 +484,7 @@ private fun ProjectMembersCard(
 @Composable
 fun TasksSubTab(
     canEdit: Boolean,
+    canDelete: (ProjectTaskEntity) -> Boolean,
     tasks: List<ProjectTaskEntity>,
     groupMembers: List<String>,
     onAddTaskClick: () -> Unit,
@@ -554,12 +560,14 @@ fun TasksSubTab(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 filteredTasks.forEach { task ->
-                    TaskCard(
-                        canEdit = canEdit,
-                        task = task,
-                        onUpdateStatus = { newStatus -> onUpdateStatus(task, newStatus) },
-                        onDelete = { onDeleteTask(task) }
-                    )
+                    key(task.id) {
+                        TaskCard(
+                            canEdit = canEdit,
+                            task = task,
+                            onUpdateStatus = { newStatus -> onUpdateStatus(task, newStatus) },
+                            onDelete = askBeforeClear(task.taskName, "할 일을 삭제할까요?", "삭제") { onDeleteTask(task) }.takeIf { canDelete(task) }
+                        )
+                    }
                 }
             }
         }
@@ -571,7 +579,7 @@ fun TaskCard(
     canEdit: Boolean,
     task: ProjectTaskEntity,
     onUpdateStatus: (String) -> Unit,
-    onDelete: () -> Unit
+    onDelete: (() -> Unit)?
 ) {
     val statusColor = when (task.status) {
         "완료" -> NeonGreen
@@ -627,8 +635,8 @@ fun TaskCard(
                     )
                 }
 
-                if (canEdit) IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Delete", tint = SpaceTextSoft, modifier = Modifier.size(16.dp))
+                if (onDelete != null) IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "${task.taskName} 삭제", tint = SpaceTextSoft, modifier = Modifier.size(16.dp))
                 }
             }
 
@@ -885,8 +893,10 @@ fun ResourcesSubTab(
                                     )
                                 }
 
-                                if (canEdit) IconButton(onClick = { onDeleteResource(res) }, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.Close, contentDescription = "Delete", tint = SpaceTextSoft, modifier = Modifier.size(16.dp))
+                                if (canEdit) key(res.id) {
+                                    IconButton(onClick = askBeforeClear(res.title, "이 자료를 삭제할까요?", "삭제") { onDeleteResource(res) }, modifier = Modifier.size(24.dp)) {
+                                        Icon(Icons.Default.Close, contentDescription = "${res.title} 삭제", tint = SpaceTextSoft, modifier = Modifier.size(16.dp))
+                                    }
                                 }
                             }
 
@@ -948,12 +958,14 @@ fun ContributionEvalSubTab(
     tasks: List<ProjectTaskEntity>,
     resources: List<ProjectResourceEntity>,
     evaluations: List<ProjectEvaluationEntity>,
-    currentUser: UserEntity?,
+    canEdit: Boolean,
+    isMe: (String) -> Boolean,
     onSubmitEval: (targetMember: String, respScore: Int, qualScore: Int, collabScore: Int, comment: String) -> Unit
 ) {
     val members = group.membersData.split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
-    var selectedTargetMember by remember { mutableStateOf(members.firstOrNull { it != currentUser?.displayName } ?: members.firstOrNull() ?: "") }
+    val others = members.filterNot(isMe) // 자기 자신은 평가할 수 없습니다.
+    var selectedTargetMember by remember(group.id, others) { mutableStateOf(others.firstOrNull() ?: "") }
     var respScore by remember { mutableStateOf(5) }
     var qualScore by remember { mutableStateOf(5) }
     var collabScore by remember { mutableStateOf(5) }
@@ -983,7 +995,7 @@ fun ContributionEvalSubTab(
         Text("📊 기여도 레포트 & 팀원 상호평가", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SpaceText)
 
         // 1. Peer Evaluation Input Form
-        Card(
+        if (canEdit) Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = PanelSolid),
             shape = RoundedCornerShape(12.dp)
@@ -991,14 +1003,14 @@ fun ContributionEvalSubTab(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("⭐ 동료 상호평가 작성", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NeonMagenta)
 
-                Text("평가 대상 팀원 선택", fontSize = 11.5.sp, color = SpaceTextSoft)
+                Text(if (others.isEmpty()) "평가할 다른 팀원이 없어요." else "평가 대상 팀원 선택 · 팀원마다 하나만 남고, 다시 내면 새 평가로 바뀌어요.", fontSize = 11.5.sp, color = SpaceTextSoft)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    members.forEach { m ->
+                    others.forEach { m ->
                         val isSel = m == selectedTargetMember
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -1077,6 +1089,7 @@ fun ContributionEvalSubTab(
         Text("🏆 팀원별 객관적 기여도 산출 리포트", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = SpaceText)
 
         // Calculate contribution scores per member
+        val fair = fairEvals(evaluations)
         val memberScores = members.map { member ->
             val memberCompletedTasks = tasks.filter { it.assigneeName == member && it.status == "완료" }
             val memberTaskWeightSum = memberCompletedTasks.sumOf { it.contributionWeight }
@@ -1088,7 +1101,7 @@ fun ContributionEvalSubTab(
             val totalResourceCount = resources.size.coerceAtLeast(1)
             val resourceScoreComponent = (memberResourceCount.toFloat() / totalResourceCount.toFloat()) * 20f
 
-            val memberEvals = evaluations.filter { it.targetMemberName == member }
+            val memberEvals = fair.filter { it.targetMemberName == member }
             val avgPeerScore = if (memberEvals.isNotEmpty()) {
                 memberEvals.map { (it.responsibilityScore + it.qualityScore + it.collaborationScore) / 3.0 }.average().toFloat()
             } else 5.0f
@@ -1233,7 +1246,7 @@ fun NewProjectDialog(
     var title by remember { mutableStateOf("") }
     var selectedSubjectCategory by remember { mutableStateOf("과학") }
     var customSubjectInput by remember { mutableStateOf("") }
-    var dueDate by remember { mutableStateOf("2026-08-30") }
+    var dueDate by remember { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(System.currentTimeMillis() + 14 * 86_400_000L))) }
 
     val userList = remember(registeredUsers, defaultUser) {
         val base = if (registeredUsers.isNotEmpty()) registeredUsers else listOf("김철수", "이영희", "박민수", "정수진", "강하늘")
@@ -1505,6 +1518,7 @@ fun NewProjectDialog(
 
 @Composable
 fun NewTaskDialog(
+    projectDueDate: String,
     groupMembers: List<String>,
     onDismiss: () -> Unit,
     onCreate: (taskName: String, assignee: String, role: String, dueDate: String, weight: Int) -> Unit
@@ -1515,7 +1529,7 @@ fun NewTaskDialog(
     var taskName by remember { mutableStateOf("") }
     var assignee by remember { mutableStateOf(groupMembers.firstOrNull() ?: "") }
     var roleCategory by remember { mutableStateOf("자료조사") }
-    var dueDate by remember { mutableStateOf("2026-08-15") }
+    var dueDate by remember { mutableStateOf(projectDueDate) }
     var weight by remember { mutableStateOf(3) }
     var validationErrorMsg by remember { mutableStateOf<String?>(null) }
 

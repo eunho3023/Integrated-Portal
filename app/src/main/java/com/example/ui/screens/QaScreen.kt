@@ -236,12 +236,14 @@ fun QaScreen(
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 filteredList.forEach { q ->
-                    QuestionCard(
-                        item = q,
-                        onHumanAnswerClick = { selectedQuestionForAnswer = q },
-                        onViewDetailClick = { selectedQuestionForViewDetail = q },
-                        onDeleteClick = { viewModel.deleteQuestion(q) }
-                    )
+                    key(q.id) {
+                        QuestionCard(
+                            item = q,
+                            onHumanAnswerClick = { selectedQuestionForAnswer = q },
+                            onViewDetailClick = { selectedQuestionForViewDetail = q },
+                            onDeleteClick = askBeforeClear("${q.title}\n답변도 함께 지워져요.", "이 질문을 삭제할까요?", "삭제") { viewModel.deleteQuestion(q) }.takeIf { q.authorUid == viewModel.currentUser?.uid || viewModel.isTeacher() }
+                        )
+                    }
                 }
             }
         }
@@ -507,7 +509,7 @@ fun QuestionCard(
     item: QuestionEntity,
     onHumanAnswerClick: () -> Unit,
     onViewDetailClick: () -> Unit,
-    onDeleteClick: () -> Unit
+    onDeleteClick: (() -> Unit)?
 ) {
     val levelColor = when(item.level) {
         "기초" -> NeonGreen
@@ -570,7 +572,7 @@ fun QuestionCard(
                     )
                 }
 
-                IconButton(onClick = onDeleteClick, modifier = Modifier.size(24.dp)) {
+                if (onDeleteClick != null) IconButton(onClick = onDeleteClick, modifier = Modifier.size(24.dp)) {
                     Icon(Icons.Default.Delete, contentDescription = "삭제", tint = SpaceTextSoft)
                 }
             }

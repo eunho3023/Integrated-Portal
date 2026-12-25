@@ -90,7 +90,8 @@ fun RentalScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             stocks.forEach { stock ->
-                val rentedCount = rentals.count { it.item == stock.itemName && it.status == "대여중" }
+                // 학생은 대여 기록을 받지 않으므로 서버가 세어 둔 개수를 씁니다.
+                val rentedCount = if (viewModel.rentAdminUnlocked) rentals.count { it.item == stock.itemName && it.status == "대여중" } else stock.rented
                 val remaining = (stock.totalQty - rentedCount).coerceAtLeast(0)
 
                 val (levelColor, levelLabel) = when {
@@ -134,6 +135,11 @@ fun RentalScreen(
                     }
                 }
             }
+        }
+
+        if (!viewModel.rentAdminUnlocked) {
+            Text(if (stocks.isEmpty()) "등록된 물품이 없어요." else "빌리거나 반납할 때는 반장·실장이나 선생님께 말해 주세요.", color = SpaceTextSoft, fontSize = 12.5.sp)
+            return@Column
         }
 
         // 2. Rental Registration Form
@@ -733,7 +739,7 @@ fun RentalScreen(
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     Button(
-                        onClick = {
+                        onClick = askBeforeClear(stockToUpdateName, "이 물품을 삭제할까요?", "삭제") {
                             viewModel.deleteStockItem(stockToUpdateName)
                             showUpdateStockDialog = false
                             keyboardController?.hide()

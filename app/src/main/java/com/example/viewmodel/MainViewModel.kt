@@ -1050,12 +1050,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // -------------------------------------------------------------
     // LOST & FOUND OPERATIONS
     // -------------------------------------------------------------
-    fun addLostItem(name: String, location: String, date: String, photoBase64: String) {
+    fun addLostItem(name: String, location: String, date: String, photo: LostPhotoData?) {
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
             val id = System.currentTimeMillis()
-            val item = LostItemEntity(id, schoolId, name, location, date, "보관중", "", photoBase64, "", "")
-            repository.insertLostItem(item)
+            val item = LostItemEntity(id, schoolId, name, location, date, "보관중", "", photo?.small.orEmpty(), "", "", photo != null)
+            repository.addLostItem(item, photo?.full.orEmpty())
             showToast("🔍 분실물이 분실물 센터에 등록되었습니다.")
         }
     }
@@ -1064,10 +1064,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         viewModelScope.launch {
             val updated = item.copy(status = "찾아감", claimant = claimant)
-            repository.insertLostItem(updated)
+            repository.claimLostItem(updated)
             showToast("✅ [찾아감] 처리 완료.")
         }
     }
+
+    suspend fun lostPhoto(item: LostItemEntity): String? = try {
+        withTimeoutOrNull(10_000) { repository.lostPhoto(item) }
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Log.w("MainViewModel", "사진 불러오기 실패", e); null }
 
     fun deleteLostItem(item: LostItemEntity) {
         if (!allow(isLeaderUp(), "반장·실장")) return
@@ -1421,7 +1425,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             roleCategory = roleCategory,
             dueDate = dueDate,
             status = "대기",
-            contributionWeight = contributionWeight
+            contributionWeight = contributionWeight,
+            createdBy = currentUser?.uid.orEmpty()
         )
         viewModelScope.launch {
             repository.insertProjectTask(newTask)
@@ -1433,7 +1438,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!allowProject(task.projectId)) return
         val updatedTask = task.copy(status = newStatus)
         viewModelScope.launch {
-            repository.insertProjectTask(updatedTask)
+            repository.setTaskStatus(updatedTask)
             val msg = when (newStatus) {
                 "완료" -> "🎉 '${task.taskName}' 과제가 완료로 변경되었습니다!"
                 "진행중" -> "⚡ '${task.taskName}' 과제가 진행 중으로 전환되었습니다."
@@ -1443,8 +1448,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 모둠을 만든 사람, 그 할 일을 만든 사람, 교사만 지웁니다. */
+    fun canDeleteTask(task: ProjectTaskEntity) = ownsProject(task.projectId) || (canEditProject(task.projectId) && task.createdBy == currentUser?.uid)
+
     fun deleteProjectTask(task: ProjectTaskEntity) {
-        if (!allowProject(task.projectId)) return
+        if (!canDeleteTask(task)) { showToast("🔒 할 일은 모둠이나 할 일을 만든 사람과 교사만 지울 수 있어요."); return }
         viewModelScope.launch {
             repository.deleteProjectTask(task)
             showToast("할일 항목이 삭제되었습니다.")
@@ -1484,6 +1492,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 자기 자신은 평가할 수 없으므로, 내 이름과 모둠에 적힌 내 이름을 함께 봅니다. */
+    fun isMyName(projectId: Long, name: String) = name == currentUser?.displayName || name == projectAccess.value[projectId]?.members?.get(currentUser?.uid)
+
     fun submitProjectEvaluation(
         projectId: Long,
         targetMemberName: String,
@@ -1493,13 +1504,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         comment: String
     ) {
         val schoolId = currentUser?.schoolId ?: return
-        val evaluator = currentUser?.displayName ?: "익명"
+        val me = currentUser ?: return
         if (!allowProject(projectId)) return
+        if (isMyName(projectId, targetMemberName)) { showToast("⚠️ 자기 자신은 평가할 수 없어요."); return }
         val eval = ProjectEvaluationEntity(
-            id = System.currentTimeMillis(),
+            id = "${projectId}_${me.uid}_${targetMemberName.replace(Regex("[.#$\\[\\]/]"), "_")}",
             projectId = projectId,
             schoolId = schoolId,
-            evaluatorName = evaluator,
+            evaluatorUid = me.uid,
+            evaluatorName = me.displayName,
             targetMemberName = targetMemberName,
             responsibilityScore = responsibilityScore,
             qualityScore = qualityScore,
@@ -1508,8 +1521,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             date = todayDateString
         )
         viewModelScope.launch {
-            repository.insertProjectEvaluation(eval)
-            showToast("⭐ ${targetMemberName} 팀원에 대한 상호평가가 제출되었습니다!")
+            saveOnline("평가 내용", "⭐ ${targetMemberName} 팀원 평가를 제출했어요.", "❌ 이 팀원은 평가할 수 없어요. 모둠과 이름을 확인해 주세요.") { repository.saveProjectEvaluation(eval) }
         }
     }
 }
