@@ -29,7 +29,7 @@ import java.util.*
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getDatabase(application)
-    private val repository = AppRepository(db.appDao())
+    private val repository = AppRepository(db.appDao()) { isFirebaseConnected }
 
     // SharedPreferences for Auto Login
     private val prefs = application.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
@@ -130,6 +130,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var isFirebaseConnected by mutableStateOf(false)
         private set
 
+    /** 지난번에 못 보낸 기록을 보내는 중. 아직 계정이 연결되어 있지만 화면에는 로그인하지 않은 것으로 보입니다. */
+    private var sendingOld by mutableStateOf(false)
+    private var sendJob: kotlinx.coroutines.Job? = null
+    private var warnedOld = false
+
     init {
         try {
             val connectedRef = Fb.db.getReference(".info/connected")
@@ -166,10 +171,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.erasePasswords() }
         viewModelScope.launch { repository.failures.collect { showToast(it) } }
 
-        // 자동 로그인을 켜지 않았으면 앱을 새로 열 때마다 다시 로그인합니다.
-        if (!isAutoLoginEnabled) authRepository.signOut()
+        // 자동 로그인을 켜지 않았으면 앱을 새로 열 때마다 다시 로그인합니다. 못 보낸 기록이 있으면 로그인 화면을 보여 준 채 먼저 보냅니다.
+        Unsent.init(application)
+        if (Unsent.any.value || Unsent.hidden) {
+            sendingOld = authRepository.signedIn != null && (Unsent.hidden || !isAutoLoginEnabled)
+            Unsent.hidden = sendingOld
+            if (sendingOld) showToast("📤 지난번에 저장한 기록이 남아 있어요. 인터넷에 연결되면 보내요.")
+            sendOld()
+        }
+        if (!isAutoLoginEnabled && !sendingOld) authRepository.signOut()
         viewModelScope.launch {
-            authRepository.userFlow().flatMapLatest { user ->
+            combine(authRepository.userFlow(), snapshotFlow { sendingOld }) { _, hidden -> if (hidden) null else authRepository.signedIn }.distinctUntilChanged().flatMapLatest { user ->
                 if (user == null) flowOf(false to null)
                 else authRepository.profileFlow(user).map { true to it }.catch {
                     Log.w("MainViewModel", "회원 정보를 읽지 못함", it)
@@ -193,6 +205,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    private fun sendOld() {
+        sendJob = viewModelScope.launch {
+            authRepository.awaitSent()
+            Unsent.sent()
+            if (sendingOld) { authRepository.signOut(); Unsent.hidden = false; sendingOld = false }
+        }
+    }
+
+    /** 로그인하기 전에 앞사람이 못 보낸 기록을 먼저 보냅니다. */
+    private suspend fun enter(mail: String, signIn: suspend () -> Unit) {
+        if (!isFirebaseConnected) authRepository.reconnect()
+        if (sendingOld) withTimeoutOrNull(10_000) { sendJob?.join() }
+        if (!sendingOld) return signIn()
+        if (!warnedOld && !mail.equals(authRepository.signedIn?.email, ignoreCase = true)) {
+            warnedOld = true
+            throw UserMessageException("앞사람이 인터넷 없이 저장한 기록을 아직 보내지 못했어요. 인터넷을 확인하고 잠시 뒤 다시 해 주세요. 지금 한 번 더 누르면 그 기록은 사라지고 로그인돼요.")
+        }
+        sendJob?.cancel()
+        try { signIn(); Unsent.hidden = false; sendingOld = false } finally { sendOld() }
+    }
+
+    /** 회원과 학교 정보는 늦게 저장되면 안 되므로 인터넷에 연결됐을 때만 바꿉니다. */
+    private suspend fun needInternet() {
+        if (isFirebaseConnected) return
+        authRepository.reconnect()
+        withTimeoutOrNull(5_000) { snapshotFlow { isFirebaseConnected }.first { it } } ?: throw UserMessageException("인터넷에 연결되지 않아 저장하지 못했어요. 연결을 확인하고 다시 해 주세요.")
     }
 
     override fun onCleared() {
@@ -336,7 +376,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getQuestionsFlow(schoolId)
         }
-        .map { all -> all.map { q -> q.copy(answersData = q.answersData.split("\n\n---\n\n").filterNot(::isFakeAi).joinToString("\n\n---\n\n")) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val projectGroups: StateFlow<List<ProjectGroupEntity>> = activeSchoolIdFlow
@@ -388,39 +427,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun login(email: String, password: String, onResult: (String?) -> Unit) =
-        account(onResult) { authRepository.signIn(email.trim(), password) }
+        account(onResult) { enter(authRepository.mailOf(email.trim())) { authRepository.signIn(email.trim(), password) } }
 
     fun signUp(email: String, password: String, onResult: (String?) -> Unit) =
-        account(onResult) { authRepository.signUp(email.trim(), password) }
+        account(onResult) { enter(email.trim()) { authRepository.signUp(email.trim(), password) } }
 
     fun sendPasswordReset(email: String, onResult: (String?) -> Unit) =
         account(onResult) { authRepository.sendPasswordReset(email.trim()) }
 
     fun joinSchool(code: String, name: String, grade: String, classNum: String, num: String, onResult: (String?) -> Unit) =
-        account(onResult) { authRepository.joinSchool(code, name, grade, classNum, num) }
+        account(onResult) { needInternet(); authRepository.joinSchool(code, name, grade, classNum, num) }
 
     fun createSchool(schoolName: String, neis: NeisSchool?, name: String, onResult: (String?) -> Unit) =
-        account(onResult) { authRepository.createSchool(schoolName, neis, name) }
+        account(onResult) { needInternet(); authRepository.createSchool(schoolName, neis, name) }
 
     fun setMemberRole(user: UserEntity, role: String) =
-        account({ showToast(it ?: "👥 ${user.displayName}님의 역할을 바꿨습니다.") }) { authRepository.setMemberRole(user.uid, role) }
+        account({ showToast(it ?: "👥 ${user.displayName}님의 역할을 바꿨습니다.") }) { needInternet(); authRepository.setMemberRole(user.uid, role) }
 
     fun setMemberClass(user: UserEntity, grade: String, classNum: String, num: String, onResult: (String?) -> Unit) = account({
         if (it == null) showToast("👥 ${user.displayName}님의 학년과 반을 바꿨습니다.")
         onResult(it)
-    }) { authRepository.setMemberClass(user.uid, grade, classNum, num) }
+    }) { needInternet(); authRepository.setMemberClass(user.uid, grade, classNum, num) }
 
     fun changeInviteCode() {
         val school = currentSchool ?: return
-        account({ showToast(it ?: "🔑 새 초대 코드를 만들었습니다.") }) { authRepository.changeInviteCode(school.schoolId, school.inviteCode) }
+        account({ showToast(it ?: "🔑 새 초대 코드를 만들었습니다.") }) { needInternet(); authRepository.changeInviteCode(school.schoolId, school.inviteCode) }
     }
 
-    fun removeMember(user: UserEntity) =
-        account({ showToast(it ?: "👥 ${user.displayName}님을 학교에서 내보냈습니다.") }) { authRepository.removeMember(user.schoolId, user.uid) }
+    fun removeMember(user: UserEntity, newCode: Boolean) {
+        val oldCode = if (newCode) currentSchool?.inviteCode.orEmpty() else null
+        account({ showToast(it ?: if (newCode) "👥 ${user.displayName}님을 내보내고 초대 코드를 새로 만들었습니다." else "👥 ${user.displayName}님을 학교에서 내보냈습니다.") }) { needInternet(); authRepository.removeMember(user.schoolId, user.uid, oldCode) }
+    }
 
     fun logout() {
         Push.sync(getApplication(), null)
         authRepository.signOut()
+        Unsent.sent()
         isAuthModalVisible = false
         showToast("로그아웃되었습니다.")
     }
@@ -429,21 +471,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (it == null) showToast("회원 탈퇴가 완료되었습니다. 이용해 주셔서 감사합니다.")
         if (it == null) Push.sync(getApplication(), null)
         onResult(it)
-    }) { authRepository.deleteAccount(currentUser?.schoolId.orEmpty(), password) }
+    }) { needInternet(); authRepository.deleteAccount(currentUser?.schoolId.orEmpty(), password) }
 
     fun updateCurrentUserInfo(
-        newDisplayName: String, newPhoneNumber: String, inviteCode: String,
+        newDisplayName: String, inviteCode: String,
         newGrade: String, newClassNum: String, newNum: String, onResult: (String?) -> Unit
     ) = account({
         if (it == null) showToast("✅ 회원 정보가 수정되었습니다.")
         onResult(it)
     }) {
+        needInternet()
         val code = inviteCode.trim().uppercase()
         if (code.isNotEmpty() && code != currentSchool?.inviteCode) {
             authRepository.keepTeacher()
             authRepository.joinSchool(code, newDisplayName, newGrade, newClassNum, newNum)
         }
-        authRepository.updateProfile(newDisplayName, newPhoneNumber, newGrade, newClassNum, newNum)
+        authRepository.updateProfile(newDisplayName, newGrade, newClassNum, newNum)
     }
 
     /** 화면 잠금을 역할에 맞춥니다. 서버 규칙(database.rules.json)도 같은 기준으로 막습니다. */
@@ -608,6 +651,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val roster = RosterNameEntity("$schoolId-$grade-$classNum-$num", schoolId, grade, classNum, num, name)
             repository.insertRosterNames(listOf(roster))
+            showToast("✅ $grade $classNum ${num}번 이름을 저장했어요.")
+        }
+    }
+
+    fun removeRosterName(student: RosterNameEntity) {
+        if (!allow(isLeaderUp(), "반장·실장")) return
+        viewModelScope.launch {
+            repository.removeRosterName(student)
+            showToast("🗑 ${student.num}번 ${student.name} 학생을 명단에서 뺐어요.")
         }
     }
 
@@ -645,11 +697,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setUniformStatus(grade: String, classNum: String, num: String, name: String, status: String, date: String = todayDateString) {
         if (!allow(isLeaderUp(), "반장·실장")) return
+        if (name.isBlank()) { showToast("⚠️ 이름을 먼저 적어 주세요."); return }
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
             val all = uniformChecks.value
             val existing = all.find { it.grade == grade && it.classNum == classNum && it.num == num && it.date == date }
-            val id = existing?.id ?: System.currentTimeMillis() + (num.toIntOrNull() ?: 0)
+            val id = existing?.id ?: checkId(date, grade, classNum, num)
             val newCheck = UniformCheckEntity(id, schoolId, grade, classNum, num, name, status, date)
             repository.insertUniformChecks(listOf(newCheck))
         }
@@ -663,13 +716,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val roster = getRosterForClass(grade, classNum)
             val list = mutableListOf<UniformCheckEntity>()
-            val baseTime = System.currentTimeMillis()
             // onlyMissing 이면 이미 점검한 학생은 그대로 둡니다.
             val named = roster.filter { it.name.isNotBlank() }
             named.filter { s -> !onlyMissing || uniformChecks.value.none { it.grade == grade && it.classNum == classNum && it.num == s.num.toString() && it.date == date } }.forEach { student ->
                 list.add(
                     UniformCheckEntity(
-                        uniformChecks.value.find { it.grade == grade && it.classNum == classNum && it.num == student.num.toString() && it.date == date }?.id ?: (baseTime + student.num),
+                        uniformChecks.value.find { it.grade == grade && it.classNum == classNum && it.num == student.num.toString() && it.date == date }?.id ?: checkId(date, grade, classNum, student.num.toString()),
                         schoolId,
                         grade,
                         classNum,
@@ -708,11 +760,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // -------------------------------------------------------------
     fun setAttendanceStatus(grade: String, classNum: String, num: String, name: String, status: String, date: String = todayDateString) {
         if (!allow(isLeaderUp(), "반장·실장")) return
+        if (name.isBlank()) { showToast("⚠️ 이름을 먼저 적어 주세요."); return }
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
             val all = attendances.value
             val existing = all.find { it.grade == grade && it.classNum == classNum && it.num == num && it.date == date }
-            val id = existing?.id ?: (System.currentTimeMillis() + (num.toIntOrNull() ?: 0))
+            val id = existing?.id ?: checkId(date, grade, classNum, num)
             val check = AttendanceEntity(id, schoolId, grade, classNum, num, name, status, date)
             repository.insertAttendances(listOf(check))
         }
@@ -724,13 +777,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val roster = getRosterForClass(grade, classNum)
             val list = mutableListOf<AttendanceEntity>()
-            val baseTime = System.currentTimeMillis()
             // onlyMissing 이면 이미 점검한 학생은 그대로 둡니다.
             val named = roster.filter { it.name.isNotBlank() }
             named.filter { s -> !onlyMissing || attendances.value.none { it.grade == grade && it.classNum == classNum && it.num == s.num.toString() && it.date == date } }.forEach { student ->
                 list.add(
                     AttendanceEntity(
-                        attendances.value.find { it.grade == grade && it.classNum == classNum && it.num == student.num.toString() && it.date == date }?.id ?: (baseTime + student.num),
+                        attendances.value.find { it.grade == grade && it.classNum == classNum && it.num == student.num.toString() && it.date == date }?.id ?: checkId(date, grade, classNum, student.num.toString()),
                         schoolId,
                         grade,
                         classNum,
@@ -829,8 +881,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateCleanAssignee(zone: CleanZoneEntity, assignee: String) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         viewModelScope.launch {
-            val updated = zone.copy(assignee = assignee)
-            repository.insertCleanZone(updated)
+            repository.setCleanAssignee(zone, assignee.trim())
+            showToast("🧹 ${zone.zone} 담당을 고쳤어요.")
         }
     }
 
@@ -843,6 +895,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resetCleanZonesToday() {
+        if (!allow(isLeaderUp(), "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
             repository.setCleanZonesDone(cleanZones.value.filter { it.schoolId == schoolId }, "")

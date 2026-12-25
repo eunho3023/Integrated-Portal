@@ -51,8 +51,8 @@ export async function onRequestPost({ request, env }) {
 
   try {
     const token = await accessToken(JSON.parse(env.FCM_KEY));
-    // 같은 글로 두 번 보내지 않습니다. 규칙이 직전과 같은 번호를 거절합니다.
-    const first = await db(['push_log', me.schoolId, uid], { method: 'PUT', body: id });
+    // 같은 글로 두 번 보내지 않습니다. 규칙이 이미 적힌 번호를 거절합니다.
+    const first = await db(['push_log', me.schoolId, uid, id], { method: 'PUT', body: 'true' });
     if (!first.ok) return reply(200, { ok: true, sent: false });
     // 묶음 이름은 비밀이 아니므로 제목, 내용, 이름은 넣지 않습니다.
     const message = {

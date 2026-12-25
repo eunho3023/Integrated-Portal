@@ -6,39 +6,11 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface AppDao {
     // Users
-    @Query("SELECT * FROM users WHERE uid = :uid")
-    suspend fun getUserById(uid: String): UserEntity?
-
-    @Query("SELECT * FROM users WHERE LOWER(username) = LOWER(:username) LIMIT 1")
-    suspend fun getUserByUsername(username: String): UserEntity?
-
-    @Query("SELECT * FROM users WHERE displayName = :displayName AND phoneNumber = :phoneNumber LIMIT 1")
-    suspend fun getUserByPhoneAndName(displayName: String, phoneNumber: String): UserEntity?
-
-    @Query("SELECT * FROM users WHERE username = :username AND displayName = :displayName AND phoneNumber = :phoneNumber LIMIT 1")
-    suspend fun getUserByUsernamePhoneAndName(username: String, displayName: String, phoneNumber: String): UserEntity?
-
     @Query("SELECT * FROM users")
     fun getAllUsersFlow(): Flow<List<UserEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertUser(user: UserEntity)
-
-    @Delete
-    suspend fun deleteUser(user: UserEntity)
-
-    // Schools
-    @Query("SELECT * FROM schools WHERE schoolId = :schoolId")
-    suspend fun getSchoolById(schoolId: String): SchoolEntity?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertSchool(school: SchoolEntity)
-
-    @Query("SELECT * FROM schools WHERE inviteCode = :inviteCode")
-    suspend fun getSchoolByInviteCode(inviteCode: String): SchoolEntity?
-
-    @Query("SELECT * FROM schools")
-    fun getAllSchoolsFlow(): Flow<List<SchoolEntity>>
 
     // Rentals
     @Query("SELECT * FROM rentals WHERE schoolId = :schoolId")
@@ -46,9 +18,6 @@ interface AppDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRental(rental: RentalEntity)
-
-    @Delete
-    suspend fun deleteRental(rental: RentalEntity)
 
     @Query("DELETE FROM rentals WHERE schoolId = :schoolId")
     suspend fun clearRentals(schoolId: String)
@@ -71,17 +40,11 @@ interface AppDao {
     fun getRosterNamesFlow(schoolId: String): Flow<List<RosterNameEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertRosterName(rosterName: RosterNameEntity)
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRosterNames(rosterNames: List<RosterNameEntity>)
 
     // Uniform checks
     @Query("SELECT * FROM uniform_checks WHERE schoolId = :schoolId")
     fun getUniformChecksFlow(schoolId: String): Flow<List<UniformCheckEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertUniformCheck(check: UniformCheckEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertUniformChecks(checks: List<UniformCheckEntity>)
@@ -92,15 +55,9 @@ interface AppDao {
     @Query("DELETE FROM uniform_checks WHERE id = :id")
     suspend fun deleteUniformCheck(id: Long)
 
-    @Query("SELECT * FROM uniform_checks WHERE id = :id")
-    suspend fun getUniformCheckById(id: Long): UniformCheckEntity?
-
     // Attendances
     @Query("SELECT * FROM attendances WHERE schoolId = :schoolId")
     fun getAttendancesFlow(schoolId: String): Flow<List<AttendanceEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAttendance(attendance: AttendanceEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAttendances(attendances: List<AttendanceEntity>)
@@ -110,9 +67,6 @@ interface AppDao {
 
     @Query("DELETE FROM attendances WHERE id = :id")
     suspend fun deleteAttendance(id: Long)
-
-    @Query("SELECT * FROM attendances WHERE id = :id")
-    suspend fun getAttendanceById(id: Long): AttendanceEntity?
 
     // Merit logs
     @Query("SELECT * FROM merit_logs WHERE schoolId = :schoolId")
@@ -136,9 +90,6 @@ interface AppDao {
 
     @Delete
     suspend fun deleteCleanZone(zone: CleanZoneEntity)
-
-    @Query("UPDATE clean_zones SET doneDate = '' WHERE schoolId = :schoolId")
-    suspend fun resetCleanZonesToday(schoolId: String)
 
     // Funds
     @Query("SELECT * FROM funds WHERE schoolId = :schoolId")
@@ -188,13 +139,6 @@ interface AppDao {
 
     @Delete
     suspend fun deleteItemStock(stock: ItemStockEntity)
-
-    // Invite codes
-    @Query("SELECT * FROM invite_codes WHERE inviteCode = :inviteCode")
-    suspend fun getInviteCode(inviteCode: String): InviteCodeEntity?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertInviteCode(inviteCode: InviteCodeEntity)
 
     // Wrong Answers (오답노트)
     @Query("SELECT * FROM wrong_answers WHERE schoolId = :schoolId ORDER BY date DESC")
@@ -253,15 +197,9 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProjectEvaluation(evaluation: ProjectEvaluationEntity)
 
-    @Delete
-    suspend fun deleteProjectEvaluation(evaluation: ProjectEvaluationEntity)
-
     // Timetables (학급 시간표)
     @Query("SELECT * FROM timetables WHERE schoolId = :schoolId AND grade = :grade AND classNum = :classNum")
     fun getTimetableFlow(schoolId: String, grade: String, classNum: String): Flow<List<TimetableEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertTimetable(timetable: TimetableEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTimetables(timetables: List<TimetableEntity>)

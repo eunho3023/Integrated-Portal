@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.QuestionEntity
+import com.example.data.answers
 import com.example.ui.theme.*
 import com.example.viewmodel.MainViewModel
 
@@ -476,24 +477,22 @@ fun QaScreen(
                         }
                     }
 
-                    Text("💬 등록된 답변 (${if (q.answersData.isEmpty()) 0 else q.answersData.split("---").size}개)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
+                    val answers = remember(q.answersData) { q.answers() }
+                    Text("💬 등록된 답변 (${answers.size}개)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
 
-                    if (q.answersData.isEmpty()) {
-                        Text("아직 등록된 답변이 없어요.", fontSize = 12.sp, color = SpaceTextSoft)
-                    } else {
-                        val answerBlocks = q.answersData.split("---")
-                        answerBlocks.forEach { block ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = PanelGlass,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = block.trim(),
-                                    fontSize = 12.sp,
-                                    color = SpaceText,
-                                    modifier = Modifier.padding(12.dp)
-                                )
+                    if (answers.isEmpty()) Text("아직 등록된 답변이 없어요.", fontSize = 12.sp, color = SpaceTextSoft)
+                    answers.forEach { a ->
+                        Surface(shape = RoundedCornerShape(8.dp), color = PanelGlass, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                // 이름과 역할은 서버가 확인한 값입니다. 글에 적은 내용과 섞이지 않게 따로 보여 줍니다.
+                                if (a.role == "old") Text("예전에 저장한 답변", color = SpaceTextSoft, fontSize = 11.sp)
+                                else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(a.name, color = SpaceText, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                    val (label, color) = when (a.role) { "teacher" -> "👨‍🏫 교사" to NeonAmber; "staff" -> "🎓 학생회" to NeonCyan; "leader" -> "⭐ 반장·실장" to NeonGreen; else -> "👤 학생" to SpaceTextSoft }
+                                    Text(label, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text(a.date, color = SpaceTextSoft, fontSize = 11.sp)
+                                }
+                                Text(a.text, fontSize = 12.sp, color = SpaceText)
                             }
                         }
                     }
@@ -517,7 +516,7 @@ fun QuestionCard(
         else -> NeonRed
     }
 
-    val answerCount = if (item.answersData.isEmpty()) 0 else item.answersData.split("---").size
+    val answerCount = remember(item.answersData) { item.answers().size }
 
     Card(
         modifier = Modifier.fillMaxWidth(),

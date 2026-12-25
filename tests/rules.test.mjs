@@ -80,6 +80,11 @@ test('답변은 자기 이름과 역할로만 단다', async () => {
   await ok(set(ref(as('s2'), 'questions/A/7/answers/a'), a)); await no(set(ref(as('s2'), 'questions/A/7/answers/b'), { ...a, role: 'teacher' })); await no(set(ref(as('s2'), 'questions/A/7/answers/c'), { ...a, name: 't' }));
   await no(remove(ref(as('l'), 'questions/A/7/answers/a'))); await no(remove(ref(as('s2'), 'questions/A/7'))); await ok(remove(ref(as('s'), 'questions/A/7')));
 });
+test('질문은 자기 이름으로, 답변 없이 올린다', async () => {
+  const q = { id: 9, schoolId: 'A', authorUid: 's', authorName: 's', title: 't', content: 'c', answersData: '', isPublic: true }, at = (id) => ref(as('s'), `questions/A/${id}`);
+  await no(set(at(9), { ...q, authorName: 't' })); await no(set(at(9), { ...q, answersData: '👥 [👨‍🏫 교사 t] (2026-01-01):\n답' })); await no(set(at(9), { ...q, answers: { a: { uid: 't', name: 's', role: 'student', text: '답' } } }));
+  await ok(set(at(9), q)); await ok(set(at(10), { ...q, answersData: null })); await no(update(at(9), { answersData: '답' }));
+});
 test('청소 완료 표시는 누구나, 구역 변경은 반장부터', async () => {
   await ok(set(ref(as('s'), 'clean_zones/A/8/doneDate'), '2026-01-01')); await no(set(ref(as('s'), 'clean_zones/A/8/zone'), 'q')); await ok(set(ref(as('l'), 'clean_zones/A/8/zone'), 'q'));
 });
@@ -101,7 +106,8 @@ test('대여 기록은 반장부터 보고, 학생은 남은 개수만 본다', 
 test('오답노트는 본인과 교사만 읽고 본인만 쓴다', async () => {
   const w = { schoolId: 'A', studentUid: 's', problemTitle: 'p' }, mine = (uid, of) => query(ref(as(uid), 'wrong_answers/A'), orderByChild('studentUid'), equalTo(of));
   await ok(set(ref(as('s'), 'wrong_answers/A/1'), w)); await no(set(ref(as('s2'), 'wrong_answers/A/2'), w)); await no(remove(ref(as('s2'), 'wrong_answers/A/1')));
-  await ok(get(mine('s', 's'))); await no(get(mine('s2', 's'))); await no(get(ref(as('s'), 'wrong_answers/A'))); await ok(get(ref(as('t'), 'wrong_answers/A')));
+  await ok(get(mine('s', 's'))); await no(get(mine('s2', 's'))); await no(get(ref(as('s'), 'wrong_answers/A'))); await no(get(ref(as('t'), 'wrong_answers/A'))); await no(get(mine('t', 's')));
+  await ok(update(ref(as('s')), { 'users/s': null, 'wrong_answers/A/1': null })); // 탈퇴할 때 함께 지운다.
 });
 const rent = (uid, id, n = 1, item = '우산') => update(ref(as(uid)), { [`rentals/A/${id}`]: { schoolId: 'A', item, status: '대여중' }, [`item_stocks/A/A-${item}/rented`]: increment(n) });
 const giveBack = (uid, id, n = -1) => update(ref(as(uid)), { [`rentals/A/${id}/status`]: '반납완료', 'item_stocks/A/A-우산/rented': increment(n) });
@@ -223,11 +229,13 @@ test('상벌점은 교사만, 학급비는 학생회부터 고치고, 지워진 
   }
 });
 test('알림은 글 하나에 한 번만 보낸다', async () => {
-  const log = (uid, who = uid, school = 'A') => ref(as(uid), `push_log/${school}/${who}`);
-  for (const uid of ['t', 'f', 'l']) { await ok(set(log(uid), 1)); await no(set(log(uid), 1)); await ok(set(log(uid), 2)); await no(get(log(uid))); }
-  await no(set(log('s'), 1)); await no(set(log('t', 'f'), 3)); await no(set(log('t', 't', 'B'), 3)); await no(set(log('t'), 'x'));
+  const log = (uid, id, who = uid, school = 'A') => ref(as(uid), `push_log/${school}/${who}${id ? `/${id}` : ''}`);
+  for (const uid of ['t', 'f', 'l']) { await ok(set(log(uid, 2), true)); await no(set(log(uid, 2), true)); await ok(set(log(uid, 1), true)); await no(set(log(uid, 2), true)); await no(remove(log(uid, 2))); await no(get(log(uid))); }
+  // 예전 방식으로 적힌 번호 하나는 새 기록이 자리를 대신한다.
+  await env.withSecurityRulesDisabled((c) => set(ref(c.database(), 'push_log/A/t'), 5)); await ok(set(log('t', 6), true));
+  await no(set(log('s', 1), true)); await no(set(log('t', 3, 'f'), true)); await no(set(log('t', 3, 't', 'B'), true)); await no(set(log('t', 3), 'x')); await no(set(log('t', 'x'), true)); await no(set(log('t'), 3));
   // 회원 정보와 함께일 때만 지운다. 따로 지우면 같은 글을 다시 알릴 수 있기 때문이다.
-  await no(remove(log('t'))); await no(remove(log('t', 'f')));
+  await no(remove(log('t'))); await no(remove(log('t', null, 'f')));
   await ok(update(ref(as('l')), { 'users/l': null, 'push_log/A/l': null })); await ok(update(ref(as('t')), { 'users/f': null, 'record_access/A/f': null, 'push_log/A/f': null }));
 });
 const G = { id: 1766570000001, schoolId: 'A', title: 'g', ownerUid: 's', membersData: 's' }, gid = String(G.id), work = { schoolId: 'A', gid, projectId: G.id, taskName: 't', status: '대기' };

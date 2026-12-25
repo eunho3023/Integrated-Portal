@@ -15,6 +15,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+/** 저장을 보내고 답을 기다립니다. */
+private suspend fun Task<Void>.awaitSaved() = Unsent.track(this).awaitTask()
+
 suspend fun <T> Task<T>?.awaitTask(): T? = if (this == null) null else suspendCancellableCoroutine { continuation ->
     addOnCompleteListener { task ->
         if (task.isSuccessful) {
@@ -43,7 +46,7 @@ data class Notice(val id: Long, val title: String, val content: String, val pinn
  * 로컬 DB에 먼저 반영하고 서버로 보냅니다. 서버가 거절하면 FirestoreSyncManager 가 서버 내용으로 되돌리고,
  * [failures] 로 알립니다. 인터넷이 없을 때는 보관했다가 연결되면 보내므로 완료를 기다리지 않습니다.
  */
-class AppRepository(private val appDao: AppDao) {
+class AppRepository(private val appDao: AppDao, private val isOnline: () -> Boolean) {
     private val _failures = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val failures = _failures.asSharedFlow()
 
@@ -51,7 +54,8 @@ class AppRepository(private val appDao: AppDao) {
         if (changes.isEmpty()) return
         try {
             val target = if (path.isEmpty()) Fb.root else Fb.root.child(path)
-            target.updateChildren(changes).addOnFailureListener {
+            if (!isOnline()) _failures.tryEmit("📴 인터넷에 연결되지 않아 휴대폰에만 저장했어요. 연결되면 저절로 보내요.")
+            Unsent.track(target.updateChildren(changes)).addOnFailureListener {
                 Log.w(TAG, "서버 저장 실패: ${path.substringBefore('/')}", it)
                 _failures.tryEmit("⚠️ 서버에 저장하지 못했어요. 권한을 확인해 주세요.")
             }
@@ -77,10 +81,10 @@ class AppRepository(private val appDao: AppDao) {
         moveStock(rental, if (stockExists) -1 else 0, mapOf("rentals/${rental.schoolId}/${rental.id}/status" to "반납완료"))
     private suspend fun moveStock(r: RentalEntity, by: Long, changes: Map<String, Any?>) {
         val stock = if (by == 0L) emptyMap() else mapOf("item_stocks/${r.schoolId}/${r.schoolId}-${r.item}/rented" to ServerValue.increment(by))
-        Fb.root.updateChildren(changes + stock).awaitTask()
+        Fb.root.updateChildren(changes + stock).awaitSaved()
     }
     suspend fun clearRentals(schoolId: String, ids: List<Long>, stocks: List<ItemStockEntity>) {
-        Fb.root.updateChildren(ids.associate { "rentals/$schoolId/$it" to null } + stocks.associate { "item_stocks/$schoolId/${it.id}/rented" to 0 }).awaitTask()
+        Fb.root.updateChildren(ids.associate { "rentals/$schoolId/$it" to null } + stocks.associate { "item_stocks/$schoolId/${it.id}/rented" to 0 }).awaitSaved()
     }
 
     fun getItemStocksFlow(schoolId: String): Flow<List<ItemStockEntity>> = appDao.getItemStocksFlow(schoolId)
@@ -110,6 +114,8 @@ class AppRepository(private val appDao: AppDao) {
         names.groupBy { it.schoolId }.forEach { (school, list) -> send("roster_names/$school", list.associateBy { it.id }) }
     }
 
+    suspend fun removeRosterName(name: RosterNameEntity) = remove("roster_names", name.schoolId, listOf(name.id))
+
     /** 한 반의 명단을 통째로 바꾸고, 바꾸기 전 명단을 roster_backups 에 남깁니다. */
     suspend fun replaceRoster(schoolId: String, grade: String, classNum: String, oldIds: List<String>, before: List<String>, next: List<String>) {
         val key = "$grade-$classNum"
@@ -121,7 +127,7 @@ class AppRepository(private val appDao: AppDao) {
         }
         if (before.isNotEmpty()) changes["roster_backups/$schoolId/$key"] = mapOf(
             "schoolId" to schoolId, "grade" to grade, "classNum" to classNum, "names" to before.joinToString("\n"), "savedAt" to System.currentTimeMillis())
-        Fb.root.updateChildren(changes).awaitTask()
+        Fb.root.updateChildren(changes).awaitSaved()
     }
 
     fun getUniformChecksFlow(schoolId: String): Flow<List<UniformCheckEntity>> = appDao.getUniformChecksFlow(schoolId)
@@ -154,6 +160,8 @@ class AppRepository(private val appDao: AppDao) {
     // 청소
     fun getCleanZonesFlow(schoolId: String): Flow<List<CleanZoneEntity>> = appDao.getCleanZonesFlow(schoolId)
     suspend fun insertCleanZone(zone: CleanZoneEntity) { appDao.insertCleanZone(zone); put("clean_zones", zone.schoolId, zone.id, zone) }
+    /** 담당만 보냅니다. 그 사이 다른 사람이 누른 완료 표시를 되돌리지 않습니다. */
+    suspend fun setCleanAssignee(zone: CleanZoneEntity, assignee: String) { appDao.insertCleanZone(zone.copy(assignee = assignee)); send("clean_zones/${zone.schoolId}/${zone.id}", mapOf("assignee" to assignee)) }
     suspend fun setCleanZonesDone(zones: List<CleanZoneEntity>, doneDate: String) {
         zones.forEach { appDao.insertCleanZone(it.copy(doneDate = doneDate)) }
         zones.groupBy { it.schoolId }.forEach { (school, list) -> send("clean_zones/$school", list.associate { "${it.id}/doneDate" to doneDate }) }
@@ -264,13 +272,13 @@ class AppRepository(private val appDao: AppDao) {
     /** 한 사람이 팀원마다 하나만 남기도록 번호를 정합니다. 서버도 같은 번호인지 확인합니다. */
     suspend fun saveProjectEvaluation(e: ProjectEvaluationEntity) { Fb.root.child("project_evaluations").child(e.schoolId).child(e.id).setValue(mapOf(
         "gid" to "${e.projectId}", "projectId" to e.projectId, "schoolId" to e.schoolId, "evaluatorUid" to e.evaluatorUid, "evaluatorName" to e.evaluatorName, "targetMemberName" to e.targetMemberName,
-        "responsibilityScore" to e.responsibilityScore, "qualityScore" to e.qualityScore, "collaborationScore" to e.collaborationScore, "comment" to e.comment, "date" to e.date)).awaitTask() }
+        "responsibilityScore" to e.responsibilityScore, "qualityScore" to e.qualityScore, "collaborationScore" to e.collaborationScore, "comment" to e.comment, "date" to e.date)).awaitSaved() }
 
     // 자리 배치: 반마다 한 벌만 저장합니다. 지울 때는 null 을 보냅니다.
     suspend fun saveSeats(schoolId: String, classKey: String, seats: SeatPlan?) {
         Fb.root.child("seats").child(schoolId).child(classKey).setValue(seats?.let {
             mapOf("schoolId" to schoolId, "names" to it.names.joinToString("\n"), "cols" to it.cols, "savedAt" to System.currentTimeMillis())
-        }).awaitTask()
+        }).awaitSaved()
     }
     fun seatsFlow(schoolId: String, classKey: String): Flow<SeatPlan?> = values(Fb.root.child("seats").child(schoolId).child(classKey)).map { s ->
         if (s.exists()) SeatPlan(s.str("names").split("\n"), s.int("cols", 5).coerceIn(1, 10)) else null
@@ -280,9 +288,9 @@ class AppRepository(private val appDao: AppDao) {
     suspend fun saveNotice(schoolId: String, n: Notice) {
         Fb.root.child("notices").child(schoolId).child(n.id.toString()).setValue(
             mapOf("id" to n.id, "schoolId" to schoolId, "title" to n.title, "content" to n.content, "pinned" to n.pinned, "authorName" to n.authorName, "date" to n.date)
-        ).awaitTask()
+        ).awaitSaved()
     }
-    suspend fun deleteNotice(schoolId: String, id: Long) { Fb.root.child("notices").child(schoolId).child(id.toString()).removeValue().awaitTask() }
+    suspend fun deleteNotice(schoolId: String, id: Long) { Fb.root.child("notices").child(schoolId).child(id.toString()).removeValue().awaitSaved() }
     fun noticesFlow(schoolId: String): Flow<List<Notice>> = values(Fb.root.child("notices").child(schoolId)).map { s ->
         s.children.mapNotNull { c -> c.key?.toLongOrNull()?.let { Notice(it, c.str("title"), c.str("content"), c.child("pinned").value == true, c.str("authorName"), c.str("date")) } }
             .sortedWith(compareByDescending<Notice> { it.pinned }.thenByDescending { it.id })
@@ -291,7 +299,7 @@ class AppRepository(private val appDao: AppDao) {
     // 내 기록: 번호와 이름은 학생이 고칠 수 있으므로, 교사가 확인해 준 기록만 서버가 보여 줍니다.
     private fun recordAccess(schoolId: String) = Fb.root.child("record_access").child(schoolId)
     /** 회원 번호(uid) → 열어 준 기록. null 이면 닫습니다. */
-    suspend fun setRecordAccess(schoolId: String, changes: Map<String, String?>) { recordAccess(schoolId).updateChildren(changes).awaitTask() }
+    suspend fun setRecordAccess(schoolId: String, changes: Map<String, String?>) { recordAccess(schoolId).updateChildren(changes).awaitSaved() }
     fun recordAccessFlow(schoolId: String): Flow<Map<String, String>> = values(recordAccess(schoolId)).map { s -> s.children.associate { it.key!! to it.value.toString() } }
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun myRecordsFlow(schoolId: String, uid: String): Flow<MyRecords> = values(recordAccess(schoolId).child(uid)).flatMapLatest { access ->
@@ -309,9 +317,9 @@ class AppRepository(private val appDao: AppDao) {
     suspend fun saveSchedule(schoolId: String, s: Schedule) {
         schedules(schoolId, s.key).child(s.id.toString()).setValue(
             mapOf("id" to s.id, "schoolId" to schoolId, "kind" to s.kind, "title" to s.title, "memo" to s.memo, "date" to s.date, "authorName" to s.authorName)
-        ).awaitTask()
+        ).awaitSaved()
     }
-    suspend fun deleteSchedule(schoolId: String, s: Schedule) { schedules(schoolId, s.key).child(s.id.toString()).removeValue().awaitTask() }
+    suspend fun deleteSchedule(schoolId: String, s: Schedule) { schedules(schoolId, s.key).child(s.id.toString()).removeValue().awaitSaved() }
     fun schedulesFlow(schoolId: String, classKey: String): Flow<List<Schedule>> {
         fun one(key: String) = values(schedules(schoolId, key)).map { all ->
             all.children.mapNotNull { c -> c.key?.toLongOrNull()?.let { Schedule(it, key, c.str("kind"), c.str("title"), c.str("memo"), c.str("date"), c.str("authorName")) } }

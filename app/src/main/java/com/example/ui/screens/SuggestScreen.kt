@@ -147,7 +147,7 @@ fun SuggestScreen(
             OutlinedTextField(
                 value = sContent,
                 onValueChange = { sContent = it },
-                label = { Text("건의 내용 (다른 학생에게는 전면 익명 보장)", fontSize = 11.sp) },
+                label = { Text("건의 내용", fontSize = 11.sp) },
                 placeholder = { Text("건의 사항을 자세히 적어주세요...") },
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
@@ -157,6 +157,8 @@ fun SuggestScreen(
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
+
+            Text("선생님 화면에 이름이 보이지 않아요. 내용에 이름을 적으면 누군지 알 수 있으니 주의해 주세요. 꼭 필요한 때에는 서비스 관리자가 보낸 사람을 확인할 수 있어요.", color = SpaceTextSoft, fontSize = 11.sp)
 
             Spacer(modifier = Modifier.height(14.dp))
 

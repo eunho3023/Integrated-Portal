@@ -47,7 +47,7 @@ a.button{border:1px solid var(--accent);padding:9px 14px}
 .chip button{border:0;background:none;padding:4px 6px;margin-right:-6px;color:var(--soft)}
 form.fields{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));align-items:end}
 .wide{grid-column:1/-1}
-label{display:grid;gap:4px;font-size:.88rem;color:var(--soft)}
+label{display:grid;gap:4px;font-size:.88rem;color:var(--soft)}label.check{display:flex;align-items:center;gap:8px;color:var(--text)}label.check input{width:20px;height:20px;min-height:0;margin:0;accent-color:var(--accent)}
 input,select,textarea{font:inherit;color:var(--text);background:transparent;border:1px solid var(--edge);border-radius:8px;padding:9px 11px;width:100%;min-width:0}
 select,option{background-color:var(--panel)}
 input:focus,select:focus,textarea:focus{border-color:var(--accent)}

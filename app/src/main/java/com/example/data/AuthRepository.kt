@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.util.Log
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
@@ -49,11 +50,17 @@ class AuthRepository {
 
     /** 예전 버전에서 아이디로 가입한 회원은 아이디와 비밀번호를 그대로 씁니다. web/js/auth.js 와 같아야 합니다. */
     suspend fun signIn(emailOrId: String, password: String) {
-        if ('@' in emailOrId) { auth.signInWithEmailAndPassword(emailOrId, password).awaitTask(); return }
-        val id = emailOrId.lowercase()
-        val local = if (Regex("[a-z0-9_-]+").matches(id)) id else "u-" + id.toByteArray().joinToString("") { "%02x".format(it) }
-        auth.signInWithEmailAndPassword(local + OLD_ID_DOMAIN, oldPassword(password)).awaitTask()
+        auth.signInWithEmailAndPassword(mailOf(emailOrId), if ('@' in emailOrId) password else oldPassword(password)).awaitTask()
     }
+
+    fun mailOf(emailOrId: String): String {
+        if ('@' in emailOrId) return emailOrId
+        val id = emailOrId.lowercase()
+        return (if (Regex("[a-z0-9_-]+").matches(id)) id else "u-" + id.toByteArray().joinToString("") { "%02x".format(it) }) + OLD_ID_DOMAIN
+    }
+
+    /** 끊긴 지 오래되면 다시 연결하는 데 30초쯤 걸리므로, 기다리지 않고 바로 연결합니다. */
+    fun reconnect() { Fb.db.goOffline(); Fb.db.goOnline() }
 
     suspend fun signUp(email: String, password: String) {
         if (password.length < 8) throw UserMessageException("비밀번호는 8자 이상으로 정해 주세요.")
@@ -66,6 +73,13 @@ class AuthRepository {
     }
 
     fun signOut() = auth.signOut()
+    val signedIn: FirebaseUser? get() = auth.currentUser
+
+    /** 저장은 차례대로 보내므로, 마지막에 보낸 이 값에 서버가 답하면 앞의 것도 모두 끝난 것입니다. */
+    suspend fun awaitSent() {
+        val uid = auth.currentUser?.uid ?: return
+        try { root.child("users").child(uid).child("uid").setValue(uid).awaitTask() } catch (e: DatabaseException) { Log.w("AuthRepository", "보낸 것을 확인하지 못함", e) }
+    }
 
     suspend fun joinSchool(rawCode: String, displayName: String, grade: String, classNum: String, num: String) {
         val code = rawCode.trim().uppercase()
@@ -112,10 +126,14 @@ class AuthRepository {
 
     /** 옛 코드를 함께 지워, 퍼진 코드로는 더 이상 가입할 수 없게 합니다. */
     suspend fun changeInviteCode(schoolId: String, old: String) {
+        root.updateChildren(codeChange(schoolId, old)).awaitTask()
+    }
+
+    private fun codeChange(schoolId: String, old: String): Map<String, Any?> {
         val code = newCode()
         val changes = mutableMapOf<String, Any?>("schools/$schoolId/inviteCode" to code, "invite_codes/$code" to mapOf("inviteCode" to code, "schoolId" to schoolId))
         if (old.isNotEmpty()) changes["invite_codes/$old"] = null
-        root.updateChildren(changes).awaitTask()
+        return changes
     }
 
     private suspend fun saveProfile(name: String, role: String, schoolId: String, grade: String, classNum: String, num: String, joinCode: String?) {
@@ -128,10 +146,10 @@ class AuthRepository {
         ).awaitTask()
     }
 
-    suspend fun updateProfile(name: String, phone: String, grade: String, classNum: String, num: String) {
+    suspend fun updateProfile(name: String, grade: String, classNum: String, num: String) {
         root.child("users").child(requireUid()).updateChildren(
             mapOf(
-                "displayName" to validName(name), "phoneNumber" to phone.trim(),
+                "displayName" to validName(name), "phoneNumber" to null, // 예전에 받던 전화번호는 쓰지 않으므로 지웁니다.
                 "grade" to number(grade), "classNum" to number(classNum), "num" to number(num)
             )
         ).awaitTask()
@@ -144,11 +162,12 @@ class AuthRepository {
         root.child("users").child(uid).updateChildren(mapOf("grade" to number(grade), "classNum" to number(classNum), "num" to number(num))).awaitTask()
     }
 
-    suspend fun removeMember(schoolId: String, uid: String) = erase(schoolId, uid)
+    /** [oldCode] 를 주면 초대 코드도 함께 바꿔, 내보낸 사람이 알고 있는 코드로 다시 들어오지 못하게 합니다. */
+    suspend fun removeMember(schoolId: String, uid: String, oldCode: String?) = erase(schoolId, uid, if (oldCode == null) emptyMap() else codeChange(schoolId, oldCode))
 
     /** 회원 정보와 "내 기록" 권한을 함께 지웁니다. */
-    private suspend fun erase(schoolId: String, uid: String) {
-        root.updateChildren(if (schoolId.isEmpty()) mapOf("users/$uid" to null) else mapOf("users/$uid" to null, "record_access/$schoolId/$uid" to null, "push_log/$schoolId/$uid" to null)).awaitTask()
+    private suspend fun erase(schoolId: String, uid: String, more: Map<String, Any?> = emptyMap()) {
+        root.updateChildren(if (schoolId.isEmpty()) mapOf("users/$uid" to null) else mapOf("users/$uid" to null, "record_access/$schoolId/$uid" to null, "push_log/$schoolId/$uid" to null) + more).awaitTask()
     }
 
     /** 되돌릴 수 없으므로 비밀번호를 다시 확인한 뒤에만 지웁니다. */
@@ -156,7 +175,9 @@ class AuthRepository {
         val user = auth.currentUser ?: throw UserMessageException("먼저 로그인해 주세요.")
         user.reauthenticate(EmailAuthProvider.getCredential(user.email.orEmpty(), if (user.email.orEmpty().endsWith(OLD_ID_DOMAIN)) oldPassword(password) else password)).awaitTask()
         keepTeacher()
-        erase(schoolId, user.uid)
+        // 오답노트는 본인만 보는 것이라 함께 지웁니다.
+        val mine = if (schoolId.isEmpty()) emptyList() else root.child("wrong_answers").child(schoolId).orderByChild("studentUid").equalTo(user.uid).get().awaitTask()?.children?.mapNotNull { it.key }.orEmpty()
+        erase(schoolId, user.uid, mine.associate { "wrong_answers/$schoolId/$it" to null })
         user.delete().awaitTask()
     }
 
@@ -209,6 +230,6 @@ internal fun DataSnapshot.long(key: String): Long = str(key).toLongOrNull() ?: 0
 
 internal fun DataSnapshot.toUser() = UserEntity(
     uid = key.orEmpty(), username = "", displayName = str("displayName"), role = str("role", "student"), schoolId = str("schoolId"),
-    createdAt = long("createdAt"), phoneNumber = str("phoneNumber"), password = "",
+    createdAt = long("createdAt"), password = "",
     grade = str("grade", "1"), classNum = str("classNum", "1"), num = str("num", "1")
 )
