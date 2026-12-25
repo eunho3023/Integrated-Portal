@@ -41,7 +41,7 @@
     },
     "rentals": {
       "$schoolId": {
-        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId",
+        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff' || root.child('users/'+auth.uid).child('role').val() === 'leader')",
         "$id": {
           ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff' || root.child('users/'+auth.uid).child('role').val() === 'leader') && ((!newData.exists() && (data.child('status').val() !== '대여중' || !root.child('item_stocks').child($schoolId).child($schoolId + '-' + data.child('item').val()).child('rented').exists() || (!root.child('item_stocks').child($schoolId).child($schoolId + '-' + data.child('item').val()).exists() || newData.parent().parent().parent().child('item_stocks').child($schoolId).child($schoolId + '-' + data.child('item').val()).child('rented').val() === root.child('item_stocks').child($schoolId).child($schoolId + '-' + data.child('item').val()).child('rented').val() - 1) || (!newData.parent().exists() && newData.parent().parent().parent().child('item_stocks').child($schoolId).child($schoolId + '-' + data.child('item').val()).child('rented').val() === 0))) || (!data.exists() && newData.child('status').val() === '대여중' && newData.parent().parent().parent().child('item_stocks').child($schoolId).child($schoolId + '-' + newData.child('item').val()).child('totalQty').exists() && ((!root.child('item_stocks').child($schoolId).child($schoolId + '-' + newData.child('item').val()).child('rented').exists() && newData.parent().parent().parent().child('item_stocks').child($schoolId).child($schoolId + '-' + newData.child('item').val()).child('rented').val() === 1) || (root.child('item_stocks').child($schoolId).child($schoolId + '-' + newData.child('item').val()).child('rented').exists() && newData.parent().parent().parent().child('item_stocks').child($schoolId).child($schoolId + '-' + newData.child('item').val()).child('rented').val() === root.child('item_stocks').child($schoolId).child($schoolId + '-' + newData.child('item').val()).child('rented').val() + 1))) || (data.child('status').val() === '대여중' && newData.child('status').val() === '반납완료' && newData.child('item').val() === data.child('item').val() && (!root.child('item_stocks').child($schoolId).child($schoolId + '-' + data.child('item').val()).exists() || newData.parent().parent().parent().child('item_stocks').child($schoolId).child($schoolId + '-' + data.child('item').val()).child('rented').val() === root.child('item_stocks').child($schoolId).child($schoolId + '-' + data.child('item').val()).child('rented').val() - 1)) || (data.exists() && newData.child('status').val() === data.child('status').val() && newData.child('item').val() === data.child('item').val() && newData.parent().parent().parent().child('item_stocks').child($schoolId).child($schoolId + '-' + data.child('item').val()).child('rented').val() === root.child('item_stocks').child($schoolId).child($schoolId + '-' + data.child('item').val()).child('rented').val()))",
           ".validate": "newData.child('schoolId').val() === $schoolId"
@@ -160,10 +160,19 @@
         ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId",
         "$id": {
           ".write": "(auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff' || root.child('users/'+auth.uid).child('role').val() === 'leader')) || (auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && !data.exists() && newData.child('status').val() === '보관중')",
-          ".validate": "newData.child('schoolId').val() === $schoolId",
+          ".validate": "newData.child('schoolId').val() === $schoolId && (newData.child('hasPhoto').val() !== true || newData.child('photoBase64').val().length < 60000)",
           "photoBase64": {
             ".validate": "newData.isString() && newData.val().length < 700000"
           }
+        }
+      }
+    },
+    "lost_photos": {
+      "$schoolId": {
+        "$id": {
+          ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId",
+          ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((!newData.exists() && (root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff' || root.child('users/'+auth.uid).child('role').val() === 'leader')) || (!data.exists() && !root.child('lost_items').child($schoolId).child($id).exists() && newData.parent().parent().parent().child('lost_items').child($schoolId).child($id).child('hasPhoto').val() === true))",
+          ".validate": "newData.isString() && newData.val().length < 700000"
         }
       }
     },
@@ -206,7 +215,7 @@
       "$schoolId": {
         ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId",
         "$id": {
-          ".write": "(auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher')) || (auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (data.exists() || newData.exists()) && (!data.exists() || (root.child('project_groups').child($schoolId).child(data.child('gid').val()).child('ownerUid').val() === auth.uid || root.child('project_groups').child($schoolId).child(data.child('gid').val()).child('memberUids').child(auth.uid).exists())) && (!newData.exists() || (root.child('project_groups').child($schoolId).child(newData.child('gid').val()).child('ownerUid').val() === auth.uid || root.child('project_groups').child($schoolId).child(newData.child('gid').val()).child('memberUids').child(auth.uid).exists())))",
+          ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher') || (!data.exists() && newData.exists() && (root.child('project_groups').child($schoolId).child(newData.child('gid').val()).child('ownerUid').val() === auth.uid || root.child('project_groups').child($schoolId).child(newData.child('gid').val()).child('memberUids').child(auth.uid).exists()) && (!newData.child('createdBy').exists() || newData.child('createdBy').val() === auth.uid)) || (data.exists() && newData.exists() && (root.child('project_groups').child($schoolId).child(data.child('gid').val()).child('ownerUid').val() === auth.uid || root.child('project_groups').child($schoolId).child(data.child('gid').val()).child('memberUids').child(auth.uid).exists()) && newData.child('gid').val() === data.child('gid').val() && newData.child('taskName').val() === data.child('taskName').val() && (!newData.child('createdBy').exists() || newData.child('createdBy').val() === data.child('createdBy').val())) || (data.exists() && !newData.exists() && (root.child('project_groups').child($schoolId).child(data.child('gid').val()).child('ownerUid').val() === auth.uid || (data.child('createdBy').val() === auth.uid && (root.child('project_groups').child($schoolId).child(data.child('gid').val()).child('ownerUid').val() === auth.uid || root.child('project_groups').child($schoolId).child(data.child('gid').val()).child('memberUids').child(auth.uid).exists())))))",
           ".validate": "newData.child('schoolId').val() === $schoolId && newData.child('gid').isString() && root.child('project_groups').child($schoolId).child(newData.child('gid').val()).child('id').val() === newData.child('projectId').val()"
         }
       }
@@ -224,7 +233,7 @@
       "$schoolId": {
         ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId",
         "$id": {
-          ".write": "(auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher')) || (auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((!data.exists() && (root.child('project_groups').child($schoolId).child(newData.child('gid').val()).child('ownerUid').val() === auth.uid || root.child('project_groups').child($schoolId).child(newData.child('gid').val()).child('memberUids').child(auth.uid).exists())) || (data.exists() && !newData.exists() && root.child('project_groups').child($schoolId).child(data.child('gid').val()).child('ownerUid').val() === auth.uid)))",
+          ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher') || (newData.exists() && (root.child('project_groups').child($schoolId).child(newData.child('gid').val()).child('ownerUid').val() === auth.uid || root.child('project_groups').child($schoolId).child(newData.child('gid').val()).child('memberUids').child(auth.uid).exists()) && newData.child('evaluatorUid').val() === auth.uid && newData.child('targetMemberName').isString() && $id === newData.child('gid').val() + '_' + auth.uid + '_' + newData.child('targetMemberName').val().replace('.', '_').replace('#', '_').replace('$', '_').replace('[', '_').replace(']', '_').replace('/', '_') && newData.child('targetMemberName').val() !== root.child('users/'+auth.uid).child('displayName').val() && newData.child('targetMemberName').val() !== root.child('project_groups').child($schoolId).child(newData.child('gid').val()).child('memberUids').child(auth.uid).val()) || (data.exists() && !newData.exists() && root.child('project_groups').child($schoolId).child(data.child('gid').val()).child('ownerUid').val() === auth.uid))",
           ".validate": "newData.child('schoolId').val() === $schoolId && newData.child('gid').isString() && root.child('project_groups').child($schoolId).child(newData.child('gid').val()).child('id').val() === newData.child('projectId').val()"
         }
       }
@@ -238,15 +247,6 @@
         "$id": {
           ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (!data.exists() || data.child('studentUid').val() === auth.uid) && (!newData.exists() || newData.child('studentUid').val() === auth.uid)",
           ".validate": "newData.child('schoolId').val() === $schoolId"
-        }
-      }
-    },
-    "friends": {
-      "$uid": {
-        ".read": "auth != null && auth.uid === $uid",
-        "$fid": {
-          ".write": "auth != null && auth.uid === $uid",
-          ".validate": "newData.child('friendUid').val() === $fid"
         }
       }
     },

@@ -48,10 +48,11 @@ class FirestoreSyncManager(private val dao: AppDao) {
                 values(query).catch { Log.w(TAG, "동기화 중단", it) }.collect { s -> save(s.children.mapNotNull(parse)) }
             }
 
-            sync(at("rentals"), { s -> s.id()?.let { RentalEntity(it, schoolId, s.str("grade"), s.str("classNum"), s.str("num"), s.str("name"), s.str("item"), s.str("rentDate"), s.str("returnDate"), s.str("status")) } }) { dao.replaceRentals(schoolId, it) }
-            sync(at("item_stocks"), { s -> ItemStockEntity(s.key!!, schoolId, s.str("itemName"), s.int("totalQty")) }) { dao.replaceItemStocks(schoolId, it) }
+            // 누가 빌렸는지는 반장부터 봅니다. 학생은 item_stocks 의 빌려준 개수만 받습니다.
+            if (rank < 1) dao.clearRentals(schoolId) else sync(at("rentals"), { s -> s.id()?.let { RentalEntity(it, schoolId, s.str("grade"), s.str("classNum"), s.str("num"), s.str("name"), s.str("item"), s.str("rentDate"), s.str("returnDate"), s.str("status")) } }) { dao.replaceRentals(schoolId, it) }
+            sync(at("item_stocks"), { s -> ItemStockEntity(s.key!!, schoolId, s.str("itemName"), s.int("totalQty"), s.int("rented")) }) { dao.replaceItemStocks(schoolId, it) }
             sync(at("clean_zones"), { s -> s.id()?.let { CleanZoneEntity(it, schoolId, s.str("zone"), s.str("assignee"), s.str("doneDate")) } }) { dao.replaceCleanZones(schoolId, it) }
-            sync(at("lost_items"), { s -> s.id()?.let { LostItemEntity(it, schoolId, s.str("name"), s.str("location"), s.str("date"), s.str("status"), s.str("claimant"), s.str("photoBase64"), s.str("fileName"), s.str("fileDataBase64")) } }) { dao.replaceLostItems(schoolId, it) }
+            sync(at("lost_items"), { s -> s.id()?.let { LostItemEntity(it, schoolId, s.str("name"), s.str("location"), s.str("date"), s.str("status"), s.str("claimant"), s.str("photoBase64"), s.str("fileName"), s.str("fileDataBase64"), s.child("hasPhoto").value == true) } }) { dao.replaceLostItems(schoolId, it) }
             sync(at("timetables"), { s -> TimetableEntity(s.key!!, schoolId, s.str("grade"), s.str("classNum"), s.str("dayOfWeek"), s.int("period"), s.str("subject"), s.str("teacherName"), s.str("classroom")) }) { dao.replaceTimetables(schoolId, it) }
             sync(at("votes"), { s -> s.toVote(schoolId) }) { dao.replaceVotes(schoolId, it) }
             sync(at("questions"), { s -> s.toQuestion(schoolId) }) { dao.replacePublicQuestions(schoolId, it) }
@@ -60,9 +61,9 @@ class FirestoreSyncManager(private val dao: AppDao) {
                 fun names(key: String) = s.child(key).children.associate { it.key!! to (it.value as? String).orEmpty() }
                 id to ProjectAccess(s.str("ownerUid"), names("memberUids"), names("joinRequests"))
             } }) { _projectAccess.value = it.toMap() }
-            sync(at("project_tasks"), { s -> s.id()?.let { ProjectTaskEntity(it, s.long("projectId"), schoolId, s.str("taskName"), s.str("assigneeName"), s.str("roleCategory"), s.str("dueDate"), s.str("status", "대기"), s.int("contributionWeight", 3)) } }) { dao.replaceProjectTasks(schoolId, it) }
+            sync(at("project_tasks"), { s -> s.id()?.let { ProjectTaskEntity(it, s.long("projectId"), schoolId, s.str("taskName"), s.str("assigneeName"), s.str("roleCategory"), s.str("dueDate"), s.str("status", "대기"), s.int("contributionWeight", 3), s.str("createdBy")) } }) { dao.replaceProjectTasks(schoolId, it) }
             sync(at("project_resources"), { s -> s.id()?.let { ProjectResourceEntity(it, s.long("projectId"), schoolId, s.str("uploaderName"), s.str("title"), s.str("linkOrContent"), s.str("resourceType"), s.str("date")) } }) { dao.replaceProjectResources(schoolId, it) }
-            sync(at("project_evaluations"), { s -> s.id()?.let { ProjectEvaluationEntity(it, s.long("projectId"), schoolId, s.str("evaluatorName"), s.str("targetMemberName"), s.int("responsibilityScore", 5), s.int("qualityScore", 5), s.int("collaborationScore", 5), s.str("comment"), s.str("date")) } }) { dao.replaceProjectEvaluations(schoolId, it) }
+            sync(at("project_evaluations"), { s -> s.key?.let { ProjectEvaluationEntity(it, s.long("projectId"), schoolId, s.str("evaluatorName"), s.str("targetMemberName"), s.int("responsibilityScore", 5), s.int("qualityScore", 5), s.int("collaborationScore", 5), s.str("comment"), s.str("date"), s.str("evaluatorUid")) } }) { dao.replaceProjectEvaluations(schoolId, it) }
             sync(at("wrong_answers").orderByChild("studentUid").equalTo(uid), { s -> s.id()?.let { WrongAnswerEntity(it, schoolId, s.str("studentUid"), s.str("studentName"), s.str("subject"), s.str("problemTitle"), s.str("problemDescription"), s.str("studentAnswer"), s.str("correctAnswer"), s.str("errorReason"), s.str("date"), s.str("aiAnalysis"), s.str("aiSimilarQuestion")) } }) { dao.replaceWrongAnswers(schoolId, it) }
 
             if (rank >= 1) {

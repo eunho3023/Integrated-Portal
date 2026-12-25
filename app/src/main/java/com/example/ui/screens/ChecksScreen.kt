@@ -345,9 +345,9 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("${item.grade} ${item.classNum} ${item.num}번 ${item.name}", color = SpaceText, fontSize = 13.sp)
-                            IconButton(onClick = { viewModel.deleteUniformCheck(item.id) }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.Delete, contentDescription = null, tint = NeonRed, modifier = Modifier.size(16.dp))
-                            }
+                            key(item.id) { IconButton(onClick = askBeforeClear("${item.grade} ${item.classNum} ${item.num}번 ${item.name}", "이 점검 기록을 삭제할까요?", "삭제") { viewModel.deleteUniformCheck(item.id) }, modifier = Modifier.size(24.dp)) {
+                                Icon(Icons.Default.Delete, contentDescription = "${item.name} 점검 기록 삭제", tint = NeonRed, modifier = Modifier.size(16.dp))
+                            } }
                         }
                     }
                 }
@@ -868,9 +868,9 @@ fun MeritCheckTab(viewModel: MainViewModel) {
                                 fontSize = 13.sp
                             )
                             Spacer(modifier = Modifier.width(10.dp))
-                            IconButton(onClick = { viewModel.deleteMeritLog(log) }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.Delete, contentDescription = null, tint = NeonRed, modifier = Modifier.size(16.dp))
-                            }
+                            key(log.id) { IconButton(onClick = askBeforeClear("${log.name} · ${log.reason} · ${log.score}점", "이 기록을 삭제할까요?", "삭제") { viewModel.deleteMeritLog(log) }, modifier = Modifier.size(24.dp)) {
+                                Icon(Icons.Default.Delete, contentDescription = "${log.name} 상벌점 기록 삭제", tint = NeonRed, modifier = Modifier.size(16.dp))
+                            } }
                         }
                     }
 

@@ -269,16 +269,6 @@ interface AppDao {
     @Delete
     suspend fun deleteTimetable(timetable: TimetableEntity)
 
-    // Friends (친구 관리)
-    @Query("SELECT * FROM friends WHERE myUid = :myUid")
-    fun getFriendsFlow(myUid: String): Flow<List<FriendEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertFriend(friend: FriendEntity)
-
-    @Query("DELETE FROM friends WHERE myUid = :myUid AND friendUid = :friendUid")
-    suspend fun deleteFriend(myUid: String, friendUid: String)
-
     // 서버에서 받은 목록으로 통째로 바꾸기 (동기화용)
     @Transaction
     suspend fun replaceRentals(schoolId: String, items: List<RentalEntity>) { clearRentals(schoolId); items.forEach { insertRental(it) } }

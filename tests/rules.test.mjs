@@ -55,7 +55,7 @@ test('구성원 목록과 역할 변경은 교사만 한다', async () => {
 });
 const CLASS = ['roster_names', 'attendances', 'uniform_checks'];
 test('역할마다 볼 수 있는 기록이 다르다', async () => {
-  for (const [p, min] of [['rentals', 0], ['attendances', 1], ['uniform_checks', 1], ['roster_names', 1], ['funds', 2], ['merit_logs', 3], ['suggestions', 3]])
+  for (const [p, min] of [['rentals', 1], ['attendances', 1], ['uniform_checks', 1], ['roster_names', 1], ['funds', 2], ['merit_logs', 3], ['suggestions', 3]])
     for (const [i, uid] of ['s', 'l', 'f', 't'].entries()) if (uid !== 'l' || !CLASS.includes(p)) await (i >= min ? ok : no)(get(ref(as(uid), `${p}/A`)));
   });
 const ballot = (uid, change = {}) => update(ref(as(uid), 'votes/A/1'), { 'tally/o0': increment(1), total: increment(1), [`voters/${uid}`]: true, ...change });
@@ -86,6 +86,17 @@ test('청소 완료 표시는 누구나, 구역 변경은 반장부터', async (
 test('학생은 분실물을 등록만 할 수 있다', async () => {
   const d = { schoolId: 'A', name: 'n', status: '보관중', photoBase64: '' };
   await ok(set(ref(as('s'), 'lost_items/A/1'), d)); await no(update(ref(as('s'), 'lost_items/A/1'), { status: '찾아감' })); await ok(update(ref(as('l'), 'lost_items/A/1'), { status: '찾아감' }));
+});
+test('분실물의 큰 사진은 등록할 때만 함께 올리고 하나씩만 읽는다', async () => {
+  const d = { schoolId: 'A', name: 'n', status: '보관중', photoBase64: 'small', hasPhoto: true }, both = (uid, id, item, photo) => update(ref(as(uid)), { [`lost_items/A/${id}`]: item, [`lost_photos/A/${id}`]: photo });
+  await ok(both('s', 1, d, 'big')); await ok(get(ref(as('s2'), 'lost_photos/A/1'))); await no(get(ref(as('t'), 'lost_photos/A'))); await no(get(ref(as('x'), 'lost_photos/A/1')));
+  await no(set(ref(as('s'), 'lost_photos/A/2'), 'big')); await no(both('s', 2, { ...d, hasPhoto: false }, 'big')); await no(both('s', 2, d, 'x'.repeat(700000))); await no(both('s', 2, { ...d, photoBase64: 'x'.repeat(60000) }, 'big'));
+  await no(set(ref(as('s2'), 'lost_photos/A/1'), 'other')); await no(set(ref(as('l'), 'lost_photos/A/1'), 'other')); await no(both('s', 1, null, null)); await ok(both('l', 1, null, null));
+});
+test('대여 기록은 반장부터 보고, 학생은 남은 개수만 본다', async () => {
+  await ok(stock(2)); await ok(rent('l', 1));
+  await no(get(ref(as('s'), 'rentals/A'))); await no(get(ref(as('s'), 'rentals/A/1'))); await ok(get(ref(as('l'), 'rentals/A'))); await ok(get(ref(as('t'), 'rentals/A'))); await no(get(ref(as('x'), 'rentals/A')));
+  const seen = (await get(ref(as('s'), 'item_stocks/A/A-우산'))).val(); if (seen.rented !== 1 || seen.totalQty !== 2) throw new Error('학생도 빌려준 개수를 알아야 한다');
 });
 test('오답노트는 본인과 교사만 읽고 본인만 쓴다', async () => {
   const w = { schoolId: 'A', studentUid: 's', problemTitle: 'p' }, mine = (uid, of) => query(ref(as(uid), 'wrong_answers/A'), orderByChild('studentUid'), equalTo(of));
@@ -213,10 +224,21 @@ test('모둠 자료는 만든 사람, 승인된 모둠원, 교사만 바꾼다',
   await no(set(ref(as('s2'), `${mine}/memberUids/s2`), 's2')); await no(set(ref(as('s2'), `${mine}/joinRequests/s2`), '다른이름')); await no(set(ref(as('s2'), `${mine}/joinRequests/l`), 'l')); await no(set(ref(as('x'), `${mine}/joinRequests/x`), 'x'));
   await ok(set(ref(as('s2'), `${mine}/joinRequests/s2`), 's2')); await no(update(ref(as('s2'), `${mine}`), { 'memberUids/s2': 's2', 'joinRequests/s2': null }));
   await ok(update(ref(as('s'), mine), { 'memberUids/s2': 's2', 'joinRequests/s2': null })); await ok(update(ref(as('s2'), 'project_tasks/A/1'), { status: '진행중' })); await no(update(ref(as('s2'), mine), { title: 'z' }));
-  await ok(set(ref(as('s2'), 'project_evaluations/A/1'), work)); await no(update(ref(as('s2'), 'project_evaluations/A/1'), { status: 'x' })); await no(set(ref(as('l'), 'project_evaluations/A/2'), work));
   await ok(remove(ref(as('s2'), `${mine}/memberUids/s2`))); await no(remove(ref(as('s2'), 'project_tasks/A/1')));
-  await ok(update(ref(as('s')), { [mine]: null, 'project_tasks/A/1': null, 'project_resources/A/1': null, 'project_evaluations/A/1': null }));
+  await ok(update(ref(as('s')), { [mine]: null, 'project_tasks/A/1': null, 'project_resources/A/1': null }));
 });
-test('친구 목록은 본인만 본다', async () => {
-  await ok(set(ref(as('s'), 'friends/s/s2'), { friendUid: 's2' })); await ok(get(ref(as('s'), 'friends/s'))); await no(get(ref(as('s2'), 'friends/s'))); await no(set(ref(as('s2'), 'friends/s/x'), { friendUid: 'x' }));
+test('할 일은 모둠을 만든 사람, 그 할 일을 만든 사람, 교사만 지운다', async () => {
+  const team = { ...G, memberUids: { s2: 's2', l: 'l' } }, at = (uid, id) => ref(as(uid), `project_tasks/A/${id}`), task = { ...work, taskName: 'a', status: '대기' };
+  await ok(set(ref(as('s'), `project_groups/A/${gid}`), team));
+  await ok(set(at('s2', 1), { ...task, createdBy: 's2' })); await no(set(at('s2', 2), { ...task, createdBy: 's' })); await ok(set(at('s2', 3), task));
+  await no(remove(at('l', 1))); await no(update(at('l', 1), { createdBy: 'l' })); await no(update(at('l', 1), { taskName: 'b' })); await no(update(at('l', 3), { createdBy: 'l' })); await ok(update(at('l', 1), { status: '완료' }));
+  await ok(set(ref(as('l'), 'project_groups/A/99'), { ...G, id: 99, ownerUid: 'l' })); await no(update(at('l', 1), { gid: '99', projectId: 99 }));
+  await no(remove(at('s2', 3))); await ok(remove(at('s2', 1))); await ok(remove(at('s', 3))); await ok(set(at('s2', 4), { ...task, createdBy: 's2' })); await ok(remove(at('t', 4)));
+});
+test('상호평가는 다른 모둠원에게 한 사람당 하나만 남긴다', async () => {
+  const names = { ...G, membersData: 's, s2, 김.수', memberUids: { s2: '둘째' } }, ev = (uid, target, id = `${gid}_${uid}_${target.replace(/[.#$[\]/]/g, '_')}`, more = {}) => set(ref(as(uid), `project_evaluations/A/${id}`), { ...work, evaluatorUid: uid, evaluatorName: uid, targetMemberName: target, ...more });
+  await ok(set(ref(as('s'), `project_groups/A/${gid}`), names));
+  await ok(ev('s2', 's')); await ok(ev('s2', 's', undefined, { comment: '고침' })); await ok(ev('s2', '김.수')); await no(ev('s2', 's', '123')); await no(ev('s2', 's', `${gid}_s2_다른이름`));
+  await no(ev('s2', 's2')); await no(ev('s2', '둘째')); await no(ev('s', 's')); await no(ev('l', 's')); await no(ev('s2', 's', `${gid}_s_s`, { evaluatorUid: 's' }));
+  await no(remove(ref(as('s2'), `project_evaluations/A/${gid}_s2_s`))); await ok(remove(ref(as('s'), `project_evaluations/A/${gid}_s2_s`)));
 });

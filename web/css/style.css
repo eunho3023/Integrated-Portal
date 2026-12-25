@@ -80,7 +80,8 @@ details{border:1px solid var(--line);border-radius:8px;padding:10px 12px}summary
 .error{color:var(--red)}
 .pre{white-space:pre-wrap}
 .bar{height:8px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
-.photo{width:100%;max-height:220px;object-fit:cover;border-radius:8px}
+.photo{width:100%;max-height:220px;object-fit:cover;border-radius:8px}.photo.full{max-height:60vh;object-fit:contain;margin-bottom:14px}
+button.thumb{display:block;width:100%;padding:0;border:0;background:none}button.thumb img{display:block}
 .seats{display:grid;gap:8px;overflow-x:auto}.seats div{background:var(--sheet);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);border-radius:8px;padding:12px 6px;text-align:center;min-width:64px}
 .auth{max-width:460px;margin:0 auto;padding:24px 16px 48px}
 dialog{width:min(420px,calc(100vw - 32px));max-height:85vh;overflow:auto;color:var(--text);background:var(--panel);border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:16px;padding:20px}
