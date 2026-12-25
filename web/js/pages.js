@@ -235,6 +235,19 @@ function rosterDiff(before, next) {
   const moved = next.filter((n, i) => n && n !== before[i] && !added.includes(n));
   return [line('추가', added), line('빠짐', gone), line('번호 바뀜', moved), `전체 ${before.filter(Boolean).length}명 → ${next.filter(Boolean).length}명`].join('\n');
 }
+// 엑셀용 표입니다. 앱의 *Rows(ExcelText.kt)와 같습니다. 출석은 한 반의 한 달이고, 학생마다 한 줄, 점검한 날마다 한 칸입니다.
+const ATTEND = ['출석', '지각', '결석'], oldest = (a) => byDate([...a]);
+const attendanceRows = (roster, all, grade, classNum, month) => {
+  const checks = all.filter((c) => c.grade === grade && c.classNum === classNum && c.date.startsWith(`${month}-`)), days = [...new Set(checks.map((c) => c.date))].sort(), students = new Map();
+  if (!checks.length) return [];
+  const row = (x) => { const k = `${x.num}-${x.name}`; if (!students.has(k)) students.set(k, { num: Number(x.num), name: x.name, on: {} }); return students.get(k); };
+  // 명단에서 빠졌거나 이름이 바뀐 학생의 기록도 따로 한 줄로 남깁니다.
+  roster.forEach(row); for (const c of checks) row(c).on[c.date] = c.status;
+  return [['학년', '반', '번호', '이름', ...days, ...ATTEND], ...[...students.values()].sort((a, b) => a.num - b.num)
+    .map((s) => [parseInt(grade), parseInt(classNum), s.num, s.name, ...days.map((d) => s.on[d]), ...ATTEND.map((k) => Object.values(s.on).filter((v) => v === k).length)])];
+};
+const meritRows = (logs) => [['날짜', '학년', '반', '번호', '이름', '점수', '사유'], ...oldest(logs).map((l) => [l.date, parseInt(l.grade), parseInt(l.classNum), Number(l.num), l.name, Number(l.score), l.reason])];
+const fundRows = (a) => { let left = 0; return [['날짜', '항목', '수입', '지출', '잔액', '메모'], ...oldest(a).map((x) => { const n = Number(x.amount), out = x.type === '지출'; left += out ? -n : n; return [x.date, x.title, out ? '' : n, out ? n : '', left, x.memo]; })]; };
 const checkPage = (name, states) => (watch, listen) => {
   const uniform = name === 'uniform_checks';
   let roster = null, backups = [], checks = [], date = today();
@@ -282,7 +295,7 @@ const checkPage = (name, states) => (watch, listen) => {
   if (anyClass()) listen(col('roster_backups'), (s) => { backups = list(s); draw(); });
   else listen(col('roster_backups', classKey()), (s) => { backups = s.exists() ? [s.val()] : []; draw(); });
   listen(part(name), (s) => { checks = list(s); draw(); });
-  return [card(null, picker, box, h('div', { cls: 'row' }, clearBtn(name, () => checks, `${anyClass() ? '이 반뿐 아니라 모든 반' : '우리 반'}, 모든 날짜의 ${uniform ? '교복 점검' : '출석'} 기록을 지워요.`))), uniform && h('div', { cls: 'a-red' }, card(`📊 고른 날짜의 ${anyClass() ? '전체' : '우리 반'} 미착용자 목록`, missing)), card('📋 이름 일괄 등록', empty('번호 순서대로 한 줄에 한 명씩 적어 주세요. 위에서 고른 반의 기존 명단을 바꿔요.'),
+  return [card(null, picker, box, h('div', { cls: 'row' }, !uniform && copyBtns('고른 달 출석', () => attendanceRows(mine(), checks, G(), C(), date.slice(0, 7)), '고른 달 엑셀용 복사'), clearBtn(name, () => checks, `${anyClass() ? '이 반뿐 아니라 모든 반' : '우리 반'}, 모든 날짜의 ${uniform ? '교복 점검' : '출석'} 기록을 지워요.`))), uniform && h('div', { cls: 'a-red' }, card(`📊 고른 날짜의 ${anyClass() ? '전체' : '우리 반'} 미착용자 목록`, missing)), card('📋 이름 일괄 등록', empty('번호 순서대로 한 줄에 한 명씩 적어 주세요. 위에서 고른 반의 기존 명단을 바꿔요.'),
     form([field('이름', 'names', { area: true, wide: true, placeholder: '강하늘\n김바다' })], '명단 저장', (d) => saveRoster(d.names.split('\n'), '명단을 바꿀까요?'), { done: '명단을 저장했어요.' }), undo)];
 };
 
@@ -305,7 +318,7 @@ const merits = (watch) => [
     for (const l of logs) { const k = `${student(l.grade, l.classNum, l.num)} ${l.name}`; sum.set(k, (sum.get(k) || 0) + Number(l.score)); }
     const sign = (n) => (n > 0 ? `+${n}` : n);
     return [card('🏆 학급 누적 상벌점 순위 (실시간)', table(['학생', '합계'], [...sum].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, num(sign(n))]))),
-      card('📋 부여 내역 로그', table(['날짜', '학생', '사유', '점수', ''], logs.map((l) => [l.date, [l.name, h('div', { cls: 'muted' }, student(l.grade, l.classNum, l.num))], l.reason, num(sign(Number(l.score))), h('div', { cls: 'row' }, btn('고치기', () => editMerit(l), { cls: 'small' }), btn('삭제', () => drop('merit_logs', l.id), { cls: 'small danger', ask: '이 기록을 삭제할까요?' }))])), h('div', {}, clearBtn('merit_logs', () => logs, '우리 학교의 상벌점 기록을 모두 지워요.')))];
+      card('📋 부여 내역 로그', table(['날짜', '학생', '사유', '점수', ''], logs.map((l) => [l.date, [l.name, h('div', { cls: 'muted' }, student(l.grade, l.classNum, l.num))], l.reason, num(sign(Number(l.score))), h('div', { cls: 'row' }, btn('고치기', () => editMerit(l), { cls: 'small' }), btn('삭제', () => drop('merit_logs', l.id), { cls: 'small danger', ask: '이 기록을 삭제할까요?' }))])), h('div', { cls: 'row' }, copyBtns('상벌점', () => meritRows(logs)), clearBtn('merit_logs', () => logs, '우리 학교의 상벌점 기록을 모두 지워요.')))];
   }),
 ];
 
@@ -348,7 +361,7 @@ const funds = (watch) => [
   watch(col('funds'), (s) => {
     const a = newest(list(s)), total = (t) => a.filter((x) => x.type === t).reduce((n, x) => n + Number(x.amount), 0);
     return [h('div', { cls: 'grid' }, [['💰 누적 수입', total('수입'), 'green'], ['💸 누적 지출', total('지출'), 'red'], ['🏦 현재 잔액', total('수입') - total('지출'), 'cyan']].map(([t, n, c]) => h('div', { cls: `a-${c}` }, card(t, h('span', { cls: 'big' }, won(n)))))),
-      card('📋 자금 내역 장부', table(['날짜', '항목', '금액', ''], a.map((x) => [x.date, [x.title, x.memo && h('div', { cls: 'muted' }, x.memo)], num(`${x.type === '지출' ? '−' : '+'}${won(x.amount)}`), h('div', { cls: 'row' }, btn('고치기', () => editFund(x), { cls: 'small' }), btn('삭제', () => drop('funds', x.id), { cls: 'small danger', ask: '이 내역을 삭제할까요?' }))])), h('div', {}, clearBtn('funds', () => a, '우리 학교의 수입과 지출 내역을 모두 지워요.')))];
+      card('📋 자금 내역 장부', table(['날짜', '항목', '금액', ''], a.map((x) => [x.date, [x.title, x.memo && h('div', { cls: 'muted' }, x.memo)], num(`${x.type === '지출' ? '−' : '+'}${won(x.amount)}`), h('div', { cls: 'row' }, btn('고치기', () => editFund(x), { cls: 'small' }), btn('삭제', () => drop('funds', x.id), { cls: 'small danger', ask: '이 내역을 삭제할까요?' }))])), h('div', { cls: 'row' }, copyBtns('학급비', () => fundRows(a)), clearBtn('funds', () => a, '우리 학교의 수입과 지출 내역을 모두 지워요.')))];
   }),
 ];
 

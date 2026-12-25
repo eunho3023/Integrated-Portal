@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,7 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -27,13 +22,13 @@ import com.example.data.SuggestionEntity
 import com.example.ui.theme.*
 import com.example.viewmodel.MainViewModel
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SuggestScreen(
     viewModel: MainViewModel,
     modifier: Modifier = Modifier
 ) {
     val suggestions by viewModel.suggestions.collectAsState()
-    val context = LocalContext.current
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
@@ -195,32 +190,12 @@ fun SuggestScreen(
         if (viewModel.isTeacher()) {
             GlassmorphicCard(accentColor = NeonAmber) {
                 Text("🔐 관리자 전용 제어", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Copy CSV
-                    Button(
-                        onClick = {
-                            if (suggestions.isEmpty()) {
-                                viewModel.showToast("내보낼 건의함이 비어 있습니다.")
-                                return@Button
-                            }
-                            val csv = buildString {
-                                append("번호,구분,내용,상태,조치답변\n")
-                                suggestions.forEachIndexed { i, s ->
-                                    append("${i + 1},${s.type},${s.content},${s.status},${s.comment}\n")
-                                }
-                            }
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("Suggestions CSV", csv))
-                            viewModel.showToast("📋 건의 명단 CSV 데이터가 클립보드에 복사되었습니다!")
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonGreen.copy(alpha = 0.15f), contentColor = NeonGreen),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f).height(38.dp)
-                    ) {
-                        Text("CSV 복사", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    CopyButtons(viewModel, "건의") {
+                        listOf(listOf("번호", "구분", "내용", "상태", "조치답변")) + suggestions.mapIndexed { i, s -> listOf(i + 1, s.type, s.content, s.status, s.comment) }
                     }
 
                     // Clear
@@ -228,7 +203,7 @@ fun SuggestScreen(
                         onClick = askBeforeClear("우리 학교의 건의를 답변까지 모두 지워요.") { viewModel.clearSuggestions() },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f).height(38.dp)
+                        modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 12.dp)
                     ) {
                         Text("내역 전체초기화", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }

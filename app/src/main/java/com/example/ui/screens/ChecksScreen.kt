@@ -2,8 +2,6 @@
 
 package com.example.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -488,6 +486,10 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                         Text("전체 출석", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
 
+                    CopyButtons(viewModel, "${checkDate.substring(5, 7).toInt()}월 출석", "${checkDate.substring(5, 7).toInt()}월 엑셀용 복사") {
+                        attendanceRows(activeRoster.map { it.num to it.name }, attendances, selectedGradeLocal, selectedClassLocal, checkDate.take(7))
+                    }
+
                     Button(
                         onClick = askBeforeClear("${if (anyClass) "이 반뿐 아니라 모든 반" else "우리 반"}, 모든 날짜의 출결 기록을 지워요.") { viewModel.clearAttendData() },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed),
@@ -840,6 +842,7 @@ fun MeritCheckTab(viewModel: MainViewModel) {
 
             // Detailed Logs
             Text("📋 부여 내역 로그", color = SpaceTextSoft, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { CopyButtons(viewModel, "상벌점") { meritRows(meritLogs) } }
             if (viewModel.isTeacher()) TextButton(onClick = askBeforeClear("우리 학교의 상벌점 기록을 모두 지워요.") { viewModel.clearMeritData() }, modifier = Modifier.align(Alignment.End)) {
                 Text("전체초기화", color = NeonRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }

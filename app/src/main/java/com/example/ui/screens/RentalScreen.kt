@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import java.util.Calendar
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
@@ -414,61 +410,9 @@ fun RentalScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                    // CSV Copy
-                    Button(
-                        onClick = {
-                            if (rentals.isEmpty()) {
-                                viewModel.showToast("내보낼 대여 명단이 없습니다.")
-                                return@Button
-                            }
-                            val csv = buildString {
-                                append("학년,반,번호,이름,물품,대여일,반납예정일,상태\n")
-                                rentals.forEach {
-                                    append("${it.grade},${it.classNum},${it.num}번,${it.name},${it.item},${it.rentDate},${it.returnDate},${it.status}\n")
-                                }
-                            }
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("Rentals CSV", csv))
-                            viewModel.showToast("📋 대여 명단 CSV 데이터가 클립보드에 복사되었습니다! (엑셀 붙여넣기 가능)")
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonGreen.copy(alpha = 0.15f), contentColor = NeonGreen),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.height(36.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp)
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("CSV 복사", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    // Share CSV Text
-                    Button(
-                        onClick = {
-                            if (rentals.isEmpty()) {
-                                viewModel.showToast("공유할 대여 명단이 없습니다.")
-                                return@Button
-                            }
-                            val csv = buildString {
-                                append("학년,반,번호,이름,물품,대여일,반납예정일,상태\n")
-                                rentals.forEach {
-                                    append("${it.grade},${it.classNum},${it.num}번,${it.name},${it.item},${it.rentDate},${it.returnDate},${it.status}\n")
-                                }
-                            }
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "대여_명단_내역")
-                                putExtra(Intent.EXTRA_TEXT, csv)
-                            }
-                            context.startActivity(Intent.createChooser(intent, "명단 공유"))
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = NeonCyan.copy(alpha = 0.15f), contentColor = NeonCyan),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.height(36.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp)
-                    ) {
-                        Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("공유하기", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    CopyButtons(viewModel, "대여") {
+                        listOf(listOf("학년", "반", "번호", "이름", "물품", "대여일", "반납예정일", "상태")) +
+                            rentals.map { listOf(it.grade, it.classNum, "${it.num}번", it.name, it.item, it.rentDate, it.returnDate, it.status) }
                     }
 
                     // Add Item
