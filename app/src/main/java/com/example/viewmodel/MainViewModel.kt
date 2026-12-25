@@ -5,7 +5,6 @@ import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -95,49 +94,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var lostAdminUnlocked by mutableStateOf(false)
 
 
-    // Active selected grade & class for uniform / attendance checks / votes
-
-
-
     // Filter states for Rental tab
     var rentSearchKeyword by mutableStateOf("")
     var rentStatusFilter by mutableStateOf("전체")
 
-    // Realtime chat states
-    var activeChatPeerId by mutableStateOf<String?>(null)
-    var activeChatPeerName by mutableStateOf<String?>(null)
-    val chatMessages = mutableStateListOf<ChatMessage>()
-
-    // Broadcast list simulation (local node emulation)
-    val liveStreams = mutableStateListOf<LiveStreamRoom>()
-    var activeLiveStream by mutableStateOf<LiveStreamRoom?>(null) // Broadcaster or Viewer
-
-    // Online presence tracking (simulating multiple school members)
-    val simulatedPresenceList = mutableStateListOf<SimulatedUser>()
-
     // Notification toast stack
     val toasts = mutableStateListOf<String>()
-
-    // Selected items for multi-party calls
-    val checkedPresenceUsers = mutableStateMapOf<String, Boolean>()
 
     // Meal Date State
     var selectedMealDateYmd by mutableStateOf(SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date()))
     var selectedMealDateFormatted by mutableStateOf(SimpleDateFormat("yyyy년 MM월 dd일 (E)", Locale.KOREAN).format(Date()))
 
-    // Friends Flow
-    val friendsList: StateFlow<List<FriendEntity>> = snapshotFlow { currentUser?.uid ?: "" }
-        .flatMapLatest { uid ->
-            if (uid.isNotEmpty()) repository.getFriendsFlow(uid) else flowOf(emptyList())
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-
-    // Independent connection states for RTC tab
-    var isChatConnected by mutableStateOf(false)
-    var isLiveConnected by mutableStateOf(false)
-
-    // Minimization states for ongoing call and live stream
-    var isLiveMinimized by mutableStateOf(false)
+    /** 교사와 학생회가 고른 반. 나머지는 자기 반만 봅니다. */
+    private var seatPick by mutableStateOf<Pair<String, String>?>(null)
+    /** 아직 저장하지 않은 자리 */
+    var seatDraft by mutableStateOf<SeatPlan?>(null)
 
     val effectiveSchoolId: String get() = currentUser?.schoolId ?: ""
 
@@ -164,13 +135,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isFirebaseConnected = false
         }
 
-        // 같은 사람이라도 역할이 바뀌면 읽을 수 있는 자료가 달라지므로 다시 연결합니다.
+        // 같은 사람이라도 역할이나 반이 바뀌면 읽을 수 있는 자료가 달라지므로 다시 연결합니다.
         viewModelScope.launch {
             var syncedSchool = ""
-            snapshotFlow { currentUser?.let { Triple(it.schoolId, it.uid, it.role) } }.collect { session ->
-                if (syncedSchool.isNotEmpty() && syncedSchool != session?.first) firestoreSyncManager.stopAndClear(syncedSchool)
-                syncedSchool = session?.first.orEmpty()
-                if (session != null) firestoreSyncManager.startSync(session.first, session.second, session.third)
+            snapshotFlow { currentUser?.let { listOf(it.schoolId, it.uid, it.role, myClassKey()) } }.collect { session ->
+                if (syncedSchool.isNotEmpty() && syncedSchool != session?.get(0)) firestoreSyncManager.stopAndClear(syncedSchool)
+                syncedSchool = session?.get(0).orEmpty()
+                if (session != null) firestoreSyncManager.startSync(session[0], session[1], session[2], session[3])
             }
         }
 
@@ -203,6 +174,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (isNewLogin || roleChanged) applyRoleAccess()
                 if (needsSchool) isAuthModalVisible = true
                 if (isNewLogin) {
+                    seatDraft = null; seatPick = null
                     isAuthModalVisible = false
                     showToast("👤 ${profile?.displayName}님 환영합니다!")
                 }
@@ -419,6 +391,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMemberRole(user: UserEntity, role: String) =
         account({ showToast(it ?: "👥 ${user.displayName}님의 역할을 바꿨습니다.") }) { authRepository.setMemberRole(user.uid, role) }
+
+    fun setMemberClass(user: UserEntity, grade: String, classNum: String, num: String, onResult: (String?) -> Unit) = account({
+        if (it == null) showToast("👥 ${user.displayName}님의 학년과 반을 바꿨습니다.")
+        onResult(it)
+    }) { authRepository.setMemberClass(user.uid, grade, classNum, num) }
+
+    fun changeInviteCode() {
+        val school = currentSchool ?: return
+        account({ showToast(it ?: "🔑 새 초대 코드를 만들었습니다.") }) { authRepository.changeInviteCode(school.schoolId, school.inviteCode) }
+    }
 
     fun removeMember(user: UserEntity) =
         account({ showToast(it ?: "👥 ${user.displayName}님을 학교에서 내보냈습니다.") }) { authRepository.removeMember(user.uid) }
@@ -895,6 +877,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun myGrade(): String = currentUser?.grade.orEmpty().ifBlank { "1" }
     fun myClass(): String = currentUser?.classNum.orEmpty().ifBlank { "1" }
 
+    fun myClassKey(): String = "${myGrade()}학년-${myClass()}반"
+
     /** 학년이 비어 있으면 학교 전체 투표입니다. */
     fun canVote(vote: VoteEntity): Boolean = vote.grade.isEmpty() || (vote.grade == currentUser?.grade && vote.classNum == currentUser?.classNum)
 
@@ -929,24 +913,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // -------------------------------------------------------------
     // SEAT OPERATIONS
     // -------------------------------------------------------------
-    var seatNamesText by mutableStateOf("")
-    var seatCols by mutableStateOf(5)
-    var activeSeatGrid by mutableStateOf<List<String>?>(null)
+    fun seatClass(): Pair<String, String> = seatPick?.takeIf { isStaffUp() } ?: (myGrade() to myClass())
+    fun pickSeatClass(grade: String, classNum: String) { seatPick = grade to classNum; seatDraft = null }
+    private fun seatKey() = seatClass().let { (g, c) -> "${g}학년-${c}반" }
 
-    fun shuffleSeats() {
-        val names = seatNamesText.split(Regex("[,\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
-        if (names.isEmpty()) {
-            showToast("⚠️ 학생 이름을 먼저 입력해 주세요.")
-            return
+    val savedSeats: StateFlow<SeatPlan?> = snapshotFlow { effectiveSchoolId to seatKey() }.flatMapLatest { (school, key) ->
+        if (school.isEmpty()) flowOf(null) else flow<SeatPlan?> {
+            emit(null)
+            emitAll(repository.seatsFlow(school, key).catch { Log.w("MainViewModel", "자리 배치를 읽지 못함", it); emit(null) })
         }
-        val shuffled = names.shuffled()
-        activeSeatGrid = shuffled
-        showToast("🎲 자리가 무작위로 재배치되었습니다.")
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun shuffleSeats(text: String, cols: Int) {
+        val names = text.split(Regex("[,\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
+        if (names.isEmpty()) { showToast("⚠️ 학생 이름을 먼저 입력해 주세요."); return }
+        seatDraft = SeatPlan(names.shuffled(java.security.SecureRandom()), cols)
+    }
+
+    fun saveSeats() {
+        if (!allow(isLeaderUp(), "반장·실장")) return
+        val draft = seatDraft ?: return
+        val school = effectiveSchoolId; val key = seatKey()
+        viewModelScope.launch {
+            saveOnline("자리 목록", "🪑 자리 배치를 저장했어요.", "❌ 자리 배치를 저장할 권한이 없어요.") { repository.saveSeats(school, key, draft); if (seatDraft === draft) seatDraft = null }
+        }
     }
 
     fun clearSeats() {
-        activeSeatGrid = null
-        showToast("자리 배치가 지워졌습니다.")
+        if (!allow(isLeaderUp(), "반장·실장")) return
+        val school = effectiveSchoolId; val key = seatKey()
+        viewModelScope.launch {
+            saveOnline("자리 목록", "자리 배치를 지웠어요.", "❌ 자리 배치를 지울 권한이 없어요.") { repository.saveSeats(school, key, null) }
+        }
     }
 
     // -------------------------------------------------------------
@@ -986,138 +984,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.clearLostItems(schoolId, lostItems.value.map { it.id })
             showToast("⚠️ 모든 분실물 기록이 초기화되었습니다.")
         }
-    }
-
-    // -------------------------------------------------------------
-    // REALTIME RTC CHAT, SMS & BROADCAST (Simulated Node Emulation)
-    // -------------------------------------------------------------
-    val selectedMessageRecipients = mutableStateListOf<UserEntity>()
-
-    fun connectCallTab() {
-        showToast("🟢 실시간 네트워크 노드에 접속되었습니다.")
-    }
-
-    fun toggleMessageRecipient(user: UserEntity) {
-        val existing = selectedMessageRecipients.find { it.uid == user.uid }
-        if (existing != null) {
-            selectedMessageRecipients.remove(existing)
-        } else {
-            selectedMessageRecipients.add(user)
-        }
-    }
-
-    fun addMessageRecipient(user: UserEntity) {
-        if (selectedMessageRecipients.none { it.uid == user.uid }) {
-            selectedMessageRecipients.add(user)
-        }
-    }
-
-    fun removeMessageRecipient(user: UserEntity) {
-        selectedMessageRecipients.removeAll { it.uid == user.uid }
-    }
-
-    fun clearMessageRecipients() {
-        selectedMessageRecipients.clear()
-    }
-
-    fun openChat(peerId: String, peerName: String) {
-        activeChatPeerId = peerId
-        activeChatPeerName = peerName
-        chatMessages.clear()
-
-        val matchedUser = allUsers.value.find { it.uid == peerId || it.displayName == peerName }
-        if (matchedUser != null) {
-            addMessageRecipient(matchedUser)
-        }
-        
-        chatMessages.add(ChatMessage(from = "system", fromName = "시스템", text = "📩 회원 검색 및 다중 수신자 지정 문자/메시지 센터가 개설되었습니다.", timestamp = System.currentTimeMillis()))
-    }
-
-    fun canEditOrDeleteMessage(timestamp: Long): Boolean {
-        return (System.currentTimeMillis() - timestamp) <= 5 * 60 * 1000L
-    }
-
-    fun editChatMessage(messageId: String, newText: String) {
-        val index = chatMessages.indexOfFirst { it.id == messageId }
-        if (index != -1) {
-            val msg = chatMessages[index]
-            if (canEditOrDeleteMessage(msg.timestamp)) {
-                chatMessages[index] = msg.copy(text = newText.trim(), isEdited = true)
-                showToast("✏️ 메시지가 수정되었습니다.")
-            } else {
-                showToast("⚠️ 전송 후 5분이 지난 메시지는 수정할 수 없습니다.")
-            }
-        }
-    }
-
-    fun deleteChatMessage(messageId: String) {
-        val index = chatMessages.indexOfFirst { it.id == messageId }
-        if (index != -1) {
-            val msg = chatMessages[index]
-            if (canEditOrDeleteMessage(msg.timestamp)) {
-                chatMessages.removeAt(index)
-                showToast("🗑️ 메시지가 삭제되었습니다.")
-            } else {
-                showToast("⚠️ 전송 후 5분이 지난 메시지는 삭제할 수 없습니다.")
-            }
-        }
-    }
-
-    fun sendChatMessage(text: String, fileName: String? = null, fileUri: String? = null, isImage: Boolean = false) {
-        if (text.isBlank() && fileName == null) return
-        val currentUserName = currentUser?.displayName ?: "나"
-        val recipientLabel = if (selectedMessageRecipients.isNotEmpty()) {
-            selectedMessageRecipients.joinToString(", ") { it.displayName }
-        } else {
-            activeChatPeerName ?: "수신자"
-        }
-        
-        // 1. Add sender message with delivery status
-        val newMsg = ChatMessage(
-            from = "me",
-            fromName = "$currentUserName ➔ [$recipientLabel]",
-            text = text.trim(),
-            timestamp = System.currentTimeMillis(),
-            fileName = fileName,
-            fileUri = fileUri,
-            isImage = isImage
-        )
-        chatMessages.add(newMsg)
-        showToast("✉️ [$recipientLabel] 회원에게 메시지를 전송했습니다.")
-    }
-
-    fun closeChat() {
-        activeChatPeerId = null
-        activeChatPeerName = null
-        selectedMessageRecipients.clear()
-        chatMessages.clear()
-    }
-
-    // -------------------------------------------------------------
-    // FRIENDS MANAGEMENT
-    // -------------------------------------------------------------
-    fun addFriend(friendUid: String, friendName: String, friendPhone: String = "") {
-        val me = currentUser ?: return
-        if (friendUid == me.uid) {
-            showToast("⚠️ 자기 자신은 친구로 추가할 수 없습니다.")
-            return
-        }
-        viewModelScope.launch {
-            repository.addFriend(me.uid, friendUid, friendName, friendPhone)
-            showToast("👥 '$friendName' 님을 친구 목록에 추가했습니다.")
-        }
-    }
-
-    fun removeFriend(friendUid: String, friendName: String = "") {
-        val me = currentUser ?: return
-        viewModelScope.launch {
-            repository.removeFriend(me.uid, friendUid)
-            showToast("🗑️ '$friendName' 님을 친구 목록에서 삭제했습니다.")
-        }
-    }
-
-    fun isFriend(friendUid: String): Boolean {
-        return friendsList.value.any { it.friendUid == friendUid }
     }
 
     // -------------------------------------------------------------
@@ -1293,47 +1159,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.insertTimetables(list)
             showToast("📅 ${grade}학년 ${classNum}반 표준 시간표가 생성되었습니다.")
         }
-    }
-
-    fun startLiveBroadcast(
-        type: String,
-        title: String,
-        audienceScope: String = "전체",
-        allowedUserIds: List<String> = emptyList()
-    ) {
-        val hostName = currentUser?.displayName ?: "선생님"
-        val id = "live_" + UUID.randomUUID().toString().substring(0, 6)
-        val room = LiveStreamRoom(
-            id = id,
-            hostName = hostName,
-            title = title.ifEmpty { "학급 라이브 방송" },
-            type = type,
-            viewers = 0,
-            audienceScope = audienceScope,
-            allowedUserIds = allowedUserIds
-        )
-        liveStreams.add(room)
-        activeLiveStream = room
-        isLiveMinimized = false
-        showToast("🔴 [$audienceScope 시청 대상] 라이브 방송을 시작했습니다!")
-    }
-
-    fun stopLiveBroadcast() {
-        val active = activeLiveStream ?: return
-        liveStreams.remove(active)
-        activeLiveStream = null
-        isLiveMinimized = false
-        showToast("🔴 라이브 방송을 종료했습니다.")
-    }
-
-    fun watchLiveStream(room: LiveStreamRoom) {
-        activeLiveStream = room.copy(viewers = room.viewers + 1)
-        showToast("👀 ${room.hostName}님의 방송을 시청합니다.")
-    }
-
-    fun stopWatchingLive() {
-        activeLiveStream = null
-        showToast("방송 시청을 종료했습니다.")
     }
 
     // -------------------------------------------------------------
@@ -1588,34 +1413,3 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 }
-
-// -----------------------------------------------------------------
-// MODEL STRUCTS FOR THE REVENUE FLOWS
-// -----------------------------------------------------------------
-data class ChatMessage(
-    val id: String = java.util.UUID.randomUUID().toString(),
-    val from: String, // "me", "peer", "system"
-    val fromName: String,
-    val text: String,
-    val timestamp: Long,
-    val isEdited: Boolean = false,
-    val fileName: String? = null,
-    val fileUri: String? = null,
-    val isImage: Boolean = false
-)
-
-data class LiveStreamRoom(
-    val id: String,
-    val hostName: String,
-    val title: String,
-    val type: String, // "audio", "video"
-    val viewers: Int,
-    val audienceScope: String = "전체", // "전체", "1학년", "2학년", "3학년", "1반", "2반", "3반", "선택한 회원만"
-    val allowedUserIds: List<String> = emptyList()
-)
-
-data class SimulatedUser(
-    val id: String,
-    val name: String,
-    val isOnline: Boolean
-)

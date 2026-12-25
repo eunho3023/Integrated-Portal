@@ -226,6 +226,7 @@ fun SchoolManageCard(viewModel: MainViewModel) {
     val members by viewModel.allUsers.collectAsState()
     var open by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<UserEntity?>(null) }
+    var moving by remember { mutableStateOf<UserEntity?>(null) }
 
     GlassmorphicCard(accentColor = NeonAmber) {
         Text("👩‍🏫 학교 관리", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -238,6 +239,7 @@ fun SchoolManageCard(viewModel: MainViewModel) {
                 viewModel.showToast("📋 초대 코드를 복사했습니다.")
             }) { Text("복사", color = NeonCyan) }
         }
+        TextButton(onClick = askBeforeClear("지금 코드로는 더 이상 가입할 수 없어요. 이미 가입한 사람은 그대로예요.", "초대 코드를 새로 만들까요?", "새로 만들기") { viewModel.changeInviteCode() }) { Text("새 코드 만들기", color = NeonAmber) }
         TextButton(onClick = { open = !open }) { Text(if (open) "회원 목록 닫기" else "회원 ${members.size}명 역할 정하기", color = NeonAmber) }
         if (open) members.sortedWith(compareBy({ it.grade.toIntOrNull() }, { it.classNum.toIntOrNull() }, { it.num.toIntOrNull() })).forEach { m ->
             val isMe = m.uid == viewModel.currentUser?.uid
@@ -255,17 +257,40 @@ fun SchoolManageCard(viewModel: MainViewModel) {
                         roleNames.forEach { (role, label) ->
                             DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; if (role != m.role) viewModel.setMemberRole(m, role) })
                         }
+                        if (m.role != "teacher") DropdownMenuItem(text = { Text("학년·반 바꾸기", color = NeonAmber) }, onClick = { menu = false; moving = m })
                         DropdownMenuItem(text = { Text("내보내기", color = NeonRed) }, onClick = { menu = false; removing = m })
                     }
                 }
             }
         }
     }
+    moving?.let { m ->
+        var grade by remember(m.uid) { mutableStateOf(m.grade) }
+        var classNum by remember(m.uid) { mutableStateOf(m.classNum) }
+        var num by remember(m.uid) { mutableStateOf(m.num) }
+        var error by remember(m.uid) { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { moving = null }, containerColor = PanelSolid,
+            title = { Text("${m.displayName}님의 학년과 반", color = SpaceText, fontSize = 16.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Field(grade, "학년", Modifier.weight(1f), KeyboardType.Number) { grade = it.take(2) }
+                        Field(classNum, "반", Modifier.weight(1f), KeyboardType.Number) { classNum = it.take(2) }
+                        Field(num, "번호", Modifier.weight(1f), KeyboardType.Number) { num = it.take(2) }
+                    }
+                    error?.let { Text(it, color = NeonAmber, fontSize = 13.sp) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { viewModel.setMemberClass(m, grade, classNum, num) { error = it; if (it == null) moving = null } }) { Text("저장", color = NeonCyan) } },
+            dismissButton = { TextButton(onClick = { moving = null }) { Text("취소", color = SpaceTextSoft) } }
+        )
+    }
     removing?.let { m ->
         AlertDialog(
             onDismissRequest = { removing = null }, containerColor = PanelSolid,
             title = { Text("${m.displayName}님을 내보낼까요?", color = SpaceText, fontSize = 16.sp) },
-            text = { Text("학교 자료를 볼 수 없게 됩니다. 초대 코드로 다시 참여할 수 있습니다.", color = SpaceTextSoft, fontSize = 13.sp) },
+            text = { Text("학교 자료를 볼 수 없게 됩니다. 다시 들어오지 못하게 하려면 초대 코드도 새로 만들어 주세요.", color = SpaceTextSoft, fontSize = 13.sp) },
             confirmButton = { TextButton(onClick = { viewModel.removeMember(m); removing = null }) { Text("내보내기", color = NeonRed) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("취소", color = SpaceTextSoft) } }
         )

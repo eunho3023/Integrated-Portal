@@ -80,9 +80,7 @@ class AuthRepository {
     suspend fun createSchool(name: String, neis: NeisSchool?, displayName: String) {
         val uid = requireUid()
         val schoolId = "sch_" + UUID.randomUUID().toString().replace("-", "").take(16)
-        val letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        val random = SecureRandom()
-        val code = String(CharArray(8) { letters[random.nextInt(letters.length)] })
+        val code = newCode()
         root.child("schools").child(schoolId).setValue(
             mapOf(
                 "schoolId" to schoolId, "name" to name.trim().take(60), "inviteCode" to code, "createdAt" to System.currentTimeMillis(),
@@ -91,6 +89,20 @@ class AuthRepository {
         ).awaitTask()
         root.child("invite_codes").child(code).setValue(mapOf("inviteCode" to code, "schoolId" to schoolId)).awaitTask()
         saveProfile(displayName, "teacher", schoolId, "1", "1", "1", null)
+    }
+
+    private fun newCode(): String {
+        val letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val random = SecureRandom()
+        return String(CharArray(8) { letters[random.nextInt(letters.length)] })
+    }
+
+    /** 옛 코드를 함께 지워, 퍼진 코드로는 더 이상 가입할 수 없게 합니다. */
+    suspend fun changeInviteCode(schoolId: String, old: String) {
+        val code = newCode()
+        val changes = mutableMapOf<String, Any?>("schools/$schoolId/inviteCode" to code, "invite_codes/$code" to mapOf("inviteCode" to code, "schoolId" to schoolId))
+        if (old.isNotEmpty()) changes["invite_codes/$old"] = null
+        root.updateChildren(changes).awaitTask()
     }
 
     private suspend fun saveProfile(name: String, role: String, schoolId: String, grade: String, classNum: String, num: String, joinCode: String?) {
@@ -113,6 +125,11 @@ class AuthRepository {
     }
 
     suspend fun setMemberRole(uid: String, role: String) { root.child("users").child(uid).updateChildren(mapOf("role" to role)).awaitTask() }
+
+    /** 학생은 자기 학년과 반을 바꿀 수 없으므로 교사가 바꿉니다. */
+    suspend fun setMemberClass(uid: String, grade: String, classNum: String, num: String) {
+        root.child("users").child(uid).updateChildren(mapOf("grade" to number(grade), "classNum" to number(classNum), "num" to number(num))).awaitTask()
+    }
 
     suspend fun removeMember(uid: String) { root.child("users").child(uid).removeValue().awaitTask() }
 

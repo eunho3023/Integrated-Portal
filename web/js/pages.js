@@ -2,6 +2,7 @@ import { at, col, add, patch, drop, list, newId, state, can, ROLES, set, update,
 import { query, orderByChild, equalTo } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
 import { h, card, form, field, btn, tag, table, empty, num, won, ymd, run, live, askBox, formBox, copyBtns, clockCard } from './ui.js';
 import { meals } from './neis.js';
+import { newInviteCode } from './auth.js';
 
 // 여러 기록을 한 번에 지웁니다. 되돌릴 수 없어 먼저 묻습니다.
 const clearBtn = (name, rows, what, more = () => ({})) => btn('전체초기화', async () => {
@@ -17,13 +18,16 @@ const today = () => ymd();
 const DAYS = ['월', '화', '수', '목', '금'];
 // 앱의 명단은 "1학년"/"1반", 시간표는 "1"/"1" 형식이라 그대로 맞춥니다.
 const pickClass = { grade: null, cls: null };
-function classPicker(onchange) {
+// 교사와 학생회는 모든 반을, 나머지는 자기 반만 다룹니다 (database.rules.json 과 같은 기준).
+const anyClass = () => can('staff');
+function classPicker(onchange, ownOnly) {
+  if (ownOnly) { pickClass.grade = state.profile.grade || '1'; pickClass.cls = state.profile.classNum || '1'; return h('div', { cls: 'row' }, tag(`${G()} ${C()}`)); }
   pickClass.grade ??= state.profile.grade || '1'; pickClass.cls ??= state.profile.classNum || '1';
   const sel = (key, max, unit) => h('select', { 'aria-label': unit, onchange: (e) => { pickClass[key] = e.target.value; onchange(); } },
     Array.from({ length: max }, (_, i) => h('option', { value: i + 1, selected: String(i + 1) === pickClass[key] }, `${i + 1}${unit}`)));
   return h('div', { cls: 'row' }, sel('grade', 6, '학년'), sel('cls', 20, '반'));
 }
-const G = () => `${pickClass.grade}학년`, C = () => `${pickClass.cls}반`;
+const G = () => `${pickClass.grade}학년`, C = () => `${pickClass.cls}반`, classKey = () => `${G()}-${C()}`;
 const student = (g, c, n) => `${String(g).replace('학년', '')}학년 ${String(c).replace('반', '')}반 ${n}번`;
 const person = () => [field('학년', 'grade', { type: 'number', min: 1, max: 6, value: state.profile.grade }), field('반', 'classNum', { type: 'number', min: 1, max: 30, value: state.profile.classNum }), field('번호', 'num', { type: 'number', min: 1, max: 60 }), field('이름', 'name', { maxlength: 30 })];
 const classOf = (d) => ({ grade: `${Number(d.grade)}학년`, classNum: `${Number(d.classNum)}반`, num: String(Number(d.num)), name: d.name });
@@ -49,7 +53,8 @@ const go = (keys) => keys.filter((k) => can(PAGES[k].role || 'student')).map((k)
 const home = (watch) => [
   clockCard(),
   can('teacher') && h('div', { cls: 'a-amber' }, card('👩‍🏫 학교 관리 · 초대 코드', h('div', { cls: 'row between' }, h('span', { cls: 'big' }, state.school.inviteCode),
-    btn('코드 복사', () => navigator.clipboard.writeText(state.school.inviteCode), { done: '복사했어요.' })), empty('학생에게 이 코드를 알려 주세요. 가입한 뒤 구성원 메뉴에서 역할을 바꿀 수 있어요.'))),
+    btn('코드 복사', () => navigator.clipboard.writeText(state.school.inviteCode), { done: '복사했어요.' })), empty('학생에게 이 코드를 알려 주세요. 가입한 뒤 구성원 메뉴에서 역할을 바꿀 수 있어요.'),
+    h('div', {}, btn('새 코드 만들기', newInviteCode, { cls: 'small', yes: '새로 만들기', ask: '초대 코드를 새로 만들까요?\n\n지금 코드로는 더 이상 가입할 수 없어요. 이미 가입한 사람은 그대로예요.', done: '새 초대 코드를 만들었어요.' })))),
   h('div', { cls: 'a-cyan' }, card(`🏫 ${state.school.name}`, h('div', { cls: 'row between' }, h('strong', {}, `👤 ${state.profile.displayName}${can('teacher') ? ' 교사' : ` | ${student(state.profile.grade, state.profile.classNum, state.profile.num)}`}`),
     h('a', { cls: 'button a-green', href: `https://map.kakao.com/link/search/${encodeURIComponent(state.school.name)}`, target: '_blank', rel: 'noreferrer' }, '🗺️ 학교 위치 지도')))),
   card('🚀 바로가기 퀵 메뉴', h('div', { cls: 'quick' }, go(['timetable', 'rentals', 'suggestions', 'attendance', 'uniform', 'merits']))),
@@ -154,8 +159,8 @@ const checkPage = (name, states) => (watch, listen) => {
   const box = h('div', { cls: 'stack' }), undo = h('div'), missing = h('div', { cls: 'stack' });
   const mine = () => (roster || []).filter((r) => inClass(r) && r.name).sort((a, b) => a.num - b.num);
   const found = (n) => checks.find((c) => c.grade === G() && c.classNum === C() && c.num === String(n) && c.date === date);
-  const mark = (r, status) => add(name, { grade: G(), classNum: C(), num: String(r.num), name: r.name, status, date }, found(r.num)?.id && Number(found(r.num).id));
-  const rename = (num, who, where = [G(), C()]) => { const sid = state.profile.schoolId, id = `${sid}-${where.join('-')}-${num}`; return set(col('roster_names', id), { id, schoolId: sid, grade: where[0], classNum: where[1], num, name: who }); };
+  const mark = (r, status) => add(name, { classKey: classKey(), grade: G(), classNum: C(), num: String(r.num), name: r.name, status, date }, found(r.num)?.id && Number(found(r.num).id));
+  const rename = (num, who, where = [G(), C()]) => { const sid = state.profile.schoolId, id = `${sid}-${where.join('-')}-${num}`; return set(col('roster_names', id), { id, schoolId: sid, classKey: where.join('-'), grade: where[0], classNum: where[1], num, name: who }); };
   const draw = () => {
     const rows = mine();
     const count = (s) => rows.filter((r) => found(r.num)?.status === s).length;
@@ -181,18 +186,20 @@ const checkPage = (name, states) => (watch, listen) => {
     if (!(await askBox(`${where} ${title}\n\n${rosterDiff(before, next)}`, { yes: '바꾸기' }))) throw new Error('명단을 바꾸지 않았어요.');
     // 묻는 동안 다른 사람이 명단을 고쳤거나 반이 바뀌었으면 다시 확인받습니다.
     if (where !== `${G()} ${C()}` || current().join('\n') !== before.join('\n')) throw new Error('그 사이 명단이 바뀌었어요. 다시 확인해 주세요.');
-    const sid = state.profile.schoolId, up = {}, key = `${G()}-${C()}`;
+    const sid = state.profile.schoolId, up = {}, key = classKey();
     for (const r of roster.filter(inClass)) up[`roster_names/${sid}/${r.id}`] = null;
-    next.forEach((n, i) => { const id = `${sid}-${key}-${i + 1}`; if (n) up[`roster_names/${sid}/${id}`] = { id, schoolId: sid, grade: G(), classNum: C(), num: i + 1, name: n }; });
+    next.forEach((n, i) => { const id = `${sid}-${key}-${i + 1}`; if (n) up[`roster_names/${sid}/${id}`] = { id, schoolId: sid, classKey: key, grade: G(), classNum: C(), num: i + 1, name: n }; });
     if (before.length) up[`roster_backups/${sid}/${key}`] = { schoolId: sid, grade: G(), classNum: C(), names: before.join('\n'), savedAt: Date.now() };
     return update(at('/'), up);
   };
-  const picker = classPicker(draw);
+  const picker = classPicker(draw, !anyClass());
   picker.append(h('input', { type: 'date', value: date, max: today(), 'aria-label': '날짜', onchange: (e) => { if (e.target.value) { date = e.target.value; draw(); } } }));
-  listen(col('roster_names'), (s) => { roster = list(s); draw(); });
-  listen(col('roster_backups'), (s) => { backups = list(s); draw(); });
-  listen(col(name), (s) => { checks = list(s); draw(); });
-  return [card(null, picker, box, h('div', { cls: 'row' }, clearBtn(name, () => checks, `이 반뿐 아니라 모든 반, 모든 날짜의 ${uniform ? '교복 점검' : '출석'} 기록을 지워요.`))), uniform && h('div', { cls: 'a-red' }, card('📊 고른 날짜의 전체 미착용자 목록', missing)), card('📋 이름 일괄 등록', empty('번호 순서대로 한 줄에 한 명씩 적어 주세요. 위에서 고른 반의 기존 명단을 바꿔요.'),
+  const part = (n) => (anyClass() ? col(n) : query(col(n), orderByChild('classKey'), equalTo(classKey())));
+  listen(part('roster_names'), (s) => { roster = list(s); draw(); });
+  if (anyClass()) listen(col('roster_backups'), (s) => { backups = list(s); draw(); });
+  else listen(col('roster_backups', classKey()), (s) => { backups = s.exists() ? [s.val()] : []; draw(); });
+  listen(part(name), (s) => { checks = list(s); draw(); });
+  return [card(null, picker, box, h('div', { cls: 'row' }, clearBtn(name, () => checks, `${anyClass() ? '이 반뿐 아니라 모든 반' : '우리 반'}, 모든 날짜의 ${uniform ? '교복 점검' : '출석'} 기록을 지워요.`))), uniform && h('div', { cls: 'a-red' }, card(`📊 고른 날짜의 ${anyClass() ? '전체' : '우리 반'} 미착용자 목록`, missing)), card('📋 이름 일괄 등록', empty('번호 순서대로 한 줄에 한 명씩 적어 주세요. 위에서 고른 반의 기존 명단을 바꿔요.'),
     form([field('이름', 'names', { area: true, wide: true, placeholder: '강하늘\n김바다' })], '명단 저장', (d) => saveRoster(d.names.split('\n'), '명단을 바꿀까요?'), { done: '명단을 저장했어요.' }), undo)];
 };
 
@@ -276,7 +283,6 @@ const suggestions = (watch, listen) => {
 /* ---------- 질문 ---------- */
 const SUBJECTS = ['수학', '영어', '국어', '과학', '사회', '기타'], LEVELS = { 기초: ['🟢', 'ok'], 기본: ['🟡', 'warn'], 심화: ['🔴', 'bad'] };
 const filterSel = (label, options, onpick) => h('select', { 'aria-label': label, onchange: (e) => onpick(e.target.value) }, options.map((x) => h('option', { value: x }, x === '전체' ? `${label}: 전체` : x)));
-const NO_AI = '🤖 AI는 아직 연결되지 않았어요. 연결되면 여기서 바로 쓸 수 있어요.';
 const questions = (watch, listen) => {
   let all = [], level = '전체', subject = '전체';
   const counts = h('div', { cls: 'row' }), box = h('div', { cls: 'stack' }), redraw = live(box);
@@ -292,7 +298,7 @@ const questions = (watch, listen) => {
     form([field('답변', 'text', { area: true, wide: true, maxlength: 3000 })], '답변 달기', (d) => push(col('questions', `${q.id}/answers`), { uid: state.user.uid, name: state.profile.displayName, role: state.profile.role, text: d.text, date: today() }).then(() => {}), { done: '답변을 달았어요.' }),
     (q.authorUid === state.user.uid || can('teacher')) && h('div', {}, btn('질문 삭제', () => drop('questions', q.id), { cls: 'small danger', ask: '질문과 답변을 모두 삭제할까요?' }))); };
   listen(col('questions'), (s) => { all = list(s); draw(); });
-  return [card('🙋 수준별 질문과 답변', counts, empty(NO_AI), h('div', { cls: 'row' }, filterSel('수준', ['전체', ...Object.keys(LEVELS)], (v) => { level = v; draw(); }), filterSel('과목', ['전체', ...SUBJECTS], (v) => { subject = v; draw(); }))),
+  return [card('🙋 수준별 질문과 답변', counts, h('div', { cls: 'row' }, filterSel('수준', ['전체', ...Object.keys(LEVELS)], (v) => { level = v; draw(); }), filterSel('과목', ['전체', ...SUBJECTS], (v) => { subject = v; draw(); }))),
     card('🙋 질문하기', form([field('과목', 'subject', { options: SUBJECTS }), field('난이도', 'level', { options: Object.keys(LEVELS) }), field('제목', 'title', { maxlength: 80, wide: true }), field('내용', 'content', { area: true, wide: true, maxlength: 3000 })], '질문 올리기',
       (d) => add('questions', { ...d, authorUid: state.user.uid, authorName: state.profile.displayName, status: '답변대기', date: today(), answersData: '', isPublic: true }), { done: '질문을 올렸어요.' })), box];
 };
@@ -310,7 +316,7 @@ const wrong = (watch, listen) => {
       h('div', {}, btn('삭제', () => drop('wrong_answers', x.id), { cls: 'small danger', ask: '이 오답을 삭제할까요?' })))) : [card(null, empty(subject === '전체' ? '등록된 오답이 없어요.' : `${subject} 과목에 등록된 오답이 없어요.`))]));
   };
   listen(query(col('wrong_answers'), orderByChild('studentUid'), equalTo(state.user.uid)), (s) => { all = list(s); draw(); });
-  return [card('🤖 AI 오답노트', count, empty(NO_AI), h('div', { cls: 'row' }, filterSel('과목', ['전체', ...SUBJECTS], (v) => { subject = v; draw(); }))),
+  return [card('📒 오답노트', count, h('div', { cls: 'row' }, filterSel('과목', ['전체', ...SUBJECTS], (v) => { subject = v; draw(); }))),
     card('📝 신규 오답 등록', form([field('과목', 'subject', { options: SUBJECTS }), field('오답 주요 원인', 'errorReason', { options: ['개념 미흡', '계산 실수', '문제 오해', '시간 부족', '공식 암기 부족'] }), field('문제 제목', 'problemTitle', { maxlength: 80, wide: true }), field('문제 내용', 'problemDescription', { area: true, wide: true, maxlength: 3000 }),
       field('내가 적은 오답 (선택)', 'studentAnswer', { required: false, maxlength: 500 }), field('정답 (선택)', 'correctAnswer', { required: false, maxlength: 500 })], '오답 등록하기',
     (d) => add('wrong_answers', { ...d, studentUid: state.user.uid, studentName: state.profile.displayName, date: today(), aiAnalysis: '', aiSimilarQuestion: '' }), { done: '오답을 등록했어요.' })), box];
@@ -379,13 +385,32 @@ function projects(watch, listen) {
 }
 
 /* ---------- 자리 배치 ---------- */
-function seats() {
-  const grid = h('div', { cls: 'seats' });
-  return [card('🪑 자리 배치표 제어', form([field('이름 (쉼표나 줄바꿈으로 구분)', 'names', { area: true, wide: true }), field('한 줄에 앉는 수', 'cols', { type: 'number', min: 1, max: 10, value: 5 })], '무작위로 섞기', (d) => {
+// 반마다 한 벌을 저장하고, 그 반 학생은 보기만 합니다. 섞은 자리는 저장을 눌러야 바뀝니다.
+function seats(watch, listen) {
+  const saved = new Map(); let draft = null;
+  const grid = h('div', { cls: 'seats' }), info = h('p', { cls: 'muted' }), tools = h('div', { cls: 'row' }), edit = can('leader');
+  const names = field('이름 (쉼표나 줄바꿈으로 구분)', 'names', { area: true, wide: true, maxlength: 4000 }), area = names.querySelector('textarea');
+  const cols = field('한 줄에 앉는 수', 'cols', { type: 'number', min: 1, max: 10, value: 5 });
+  const draw = () => {
+    const now = saved.get(classKey()), v = draft || now;
+    grid.style.gridTemplateColumns = v ? `repeat(${Number(v.cols)}, minmax(64px, 1fr))` : '';
+    grid.replaceChildren(...(v ? v.names.split('\n').map((x) => h('div', {}, x)) : []));
+    info.textContent = draft ? '아직 저장하지 않았어요. 저장하면 이 반 모두가 볼 수 있어요.' : now ? `${new Date(now.savedAt).toLocaleDateString('ko-KR', { dateStyle: 'medium' })}에 저장한 자리예요.` : now === null ? '저장된 자리 배치가 없어요.' : '불러오는 중…';
+    tools.replaceChildren(...[draft && btn('이 자리로 저장', async () => { await set(col('seats', classKey()), { schoolId: state.profile.schoolId, names: draft.names, cols: draft.cols, savedAt: Date.now() }); draft = null; draw(); }, { cls: 'small ok', done: '자리 배치를 저장했어요.' }),
+      draft && btn('취소', () => { draft = null; draw(); }, { cls: 'small plain' }),
+      edit && !draft && now && btn('지우기', () => drop('seats', classKey()), { cls: 'small danger', ask: `${G()} ${C()} 자리 배치를 지울까요?` })].filter(Boolean));
+  };
+  const open = () => {
+    const key = classKey(); draft = null; area.value = saved.get(key)?.names || ''; draw();
+    if (!saved.has(key)) { saved.set(key, undefined); listen(col('seats', key), (s) => { const before = saved.get(key)?.names || ''; saved.set(key, s.val()); if (key !== classKey()) return; if (area.value === before) area.value = s.val()?.names || ''; draw(); }); }
+  };
+  const picker = classPicker(open, !anyClass()); open();
+  return [edit && card('🪑 자리 배치표 제어', picker, form([names, cols], '무작위로 섞기', (d) => {
     const a = d.names.split(/[,\n]+/).map((x) => x.trim()).filter(Boolean);
+    if (!a.length) throw new Error('이름을 한 명 이상 적어 주세요.');
     for (let i = a.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
-    grid.style.gridTemplateColumns = `repeat(${Number(d.cols)}, minmax(64px, 1fr))`; grid.replaceChildren(...a.map((x) => h('div', {}, x)));
-  }, { keep: true }), h('div', { cls: 'row' }, btn('지우기', () => grid.replaceChildren(), { cls: 'small plain' }), empty('결과는 저장되지 않아요.'))), card('🪑 배치 레이아웃 (위가 칠판 쪽)', grid)];
+    draft = { names: a.join('\n'), cols: Number(d.cols) }; draw();
+  }, { keep: true })), card('🪑 배치 레이아웃 (위가 칠판 쪽)', !edit && picker, info, tools, grid)];
 }
 
 /* ---------- 분실물 ---------- */
@@ -409,9 +434,12 @@ const lost = (watch) => [
 ];
 
 /* ---------- 구성원 ---------- */
+// 학생은 자기 학년과 반을 바꿀 수 없으므로 교사가 여기서 바꿉니다.
+const editClass = (u) => { const n = (label, name, max) => field(label, name, { type: 'number', min: 1, max, value: u[name] || 1 });
+  formBox(`✏️ ${u.displayName} 학년·반·번호`, [n('학년', 'grade', 6), n('반', 'classNum', 30), n('번호', 'num', 60)], '저장', (d) => update(at(`users/${u.id}`), Object.fromEntries(['grade', 'classNum', 'num'].map((k) => [k, String(Number(d[k]))]))), { done: '학년과 반을 바꿨어요.' }); };
 const members = (watch) => card(null, watch(query(at('users'), orderByChild('schoolId'), equalTo(state.profile.schoolId)), (s) => table(['이름', '학년·반·번호', '역할', ''], list(s).map((u) => {
   const me = u.id === state.user.uid;
-  return [u.displayName, u.role === 'teacher' ? '–' : student(u.grade, u.classNum, u.num), me ? tag('나 · 교사') : h('select', { 'aria-label': `${u.displayName} 역할`, onchange: (e) => run(() => update(at(`users/${u.id}`), { role: e.target.value }), '역할을 바꿨어요.') }, Object.entries(ROLES).map(([k, t]) => h('option', { value: k, selected: k === u.role }, t))),
+  return [u.displayName, u.role === 'teacher' ? '–' : h('span', {}, student(u.grade, u.classNum, u.num), ' ', btn('✏️', () => editClass(u), { cls: 'small icon', 'aria-label': `${u.displayName} 학년과 반 바꾸기` })), me ? tag('나 · 교사') : h('select', { 'aria-label': `${u.displayName} 역할`, onchange: (e) => run(() => update(at(`users/${u.id}`), { role: e.target.value }), '역할을 바꿨어요.') }, Object.entries(ROLES).map(([k, t]) => h('option', { value: k, selected: k === u.role }, t))),
     !me && btn('내보내기', () => remove(at(`users/${u.id}`)), { cls: 'small danger', ask: `${u.displayName} 님을 학교에서 내보낼까요?` })];
 }))));
 
@@ -419,7 +447,7 @@ const members = (watch) => card(null, watch(query(at('users'), orderByChild('sch
 export const PAGES = {
   home: { title: '🏠 홈', accent: 'green', draw: home },
   timetable: { title: '📅 학급 시간표', accent: 'red', draw: timetable },
-  wrong: { title: '🤖 AI 오답노트 & 취약점 분석', accent: 'purple', draw: wrong },
+  wrong: { title: '📒 오답노트', accent: 'purple', draw: wrong },
   questions: { title: '🙋 실시간 수준별 Q&A 매칭', accent: 'cyan', draw: questions },
   projects: { title: '🤝 모둠 프로젝트 & 기여도', accent: 'cyan', draw: projects },
   rentals: { title: '📦 대여 대장', accent: 'cyan', draw: rentals },

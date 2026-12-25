@@ -666,15 +666,35 @@ fun VoteTab(viewModel: MainViewModel) {
 fun SeatTab(viewModel: MainViewModel) {
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val saved by viewModel.savedSeats.collectAsState()
+    val (grade, classNum) = viewModel.seatClass()
+    var namesText by remember(grade, classNum) { mutableStateOf("") }
+    var seatCols by remember(grade, classNum) { mutableStateOf(5) }
+    var typed by remember(grade, classNum) { mutableStateOf(false) }
+    LaunchedEffect(grade, classNum, saved) { if (!typed) { namesText = saved?.names?.joinToString("\n").orEmpty(); saved?.let { seatCols = it.cols } } }
+    val draft = viewModel.seatDraft
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("🪑 자리 배치표 제어", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 15.sp)
 
-        GlassmorphicCard(accentColor = NeonAmber) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(Triple(grade, "학년", 6), Triple(classNum, "반", 20)).forEach { (now, unit, max) ->
+                Box(modifier = Modifier.weight(1f)) {
+                    var expanded by remember { mutableStateOf(false) }
+                    OutlinedButton(onClick = { expanded = true }, enabled = viewModel.isStaffUp(), modifier = Modifier.fillMaxWidth()) { Text("$now$unit", color = SpaceText) }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        (1..max).forEach { n -> DropdownMenuItem(text = { Text("$n$unit") }, onClick = { expanded = false; if (unit == "학년") viewModel.pickSeatClass("$n", classNum) else viewModel.pickSeatClass(grade, "$n") }) }
+                    }
+                }
+            }
+        }
+
+        // 학생은 저장된 자리를 보기만 합니다.
+        if (viewModel.isLeaderUp()) GlassmorphicCard(accentColor = NeonAmber) {
             Text("학생 명단 기입", color = SpaceText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(4.dp))
             OutlinedTextField(
-                value = viewModel.seatNamesText,
-                onValueChange = { viewModel.seatNamesText = it },
+                value = namesText,
+                onValueChange = { namesText = it.take(4000); typed = true },
                 placeholder = { Text("홍길동, 김철수, 이영희 (쉼표 또는 줄바꿈 구분)") },
                 modifier = Modifier.fillMaxWidth().height(100.dp),
                 colors = TextFieldDefaults.colors(focusedContainerColor = PanelSolid, unfocusedContainerColor = PanelSolid, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText)
@@ -692,10 +712,10 @@ fun SeatTab(viewModel: MainViewModel) {
                     Spacer(modifier = Modifier.width(8.dp))
                     listOf(4, 5, 6).forEach { col ->
                         OutlinedButton(
-                            onClick = { viewModel.seatCols = col },
+                            onClick = { seatCols = col },
                             colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (viewModel.seatCols == col) NeonAmber.copy(alpha = 0.15f) else Color.Transparent,
-                                contentColor = if (viewModel.seatCols == col) NeonAmber else SpaceTextSoft
+                                containerColor = if (seatCols == col) NeonAmber.copy(alpha = 0.15f) else Color.Transparent,
+                                contentColor = if (seatCols == col) NeonAmber else SpaceTextSoft
                             ),
                             shape = RoundedCornerShape(4.dp),
                             modifier = Modifier.padding(horizontal = 2.dp).height(32.dp),
@@ -712,7 +732,7 @@ fun SeatTab(viewModel: MainViewModel) {
             Row(modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = {
-                        viewModel.shuffleSeats()
+                        viewModel.shuffleSeats(namesText, seatCols)
                         keyboardController?.hide()
                         focusManager.clearFocus()
                     },
@@ -725,33 +745,33 @@ fun SeatTab(viewModel: MainViewModel) {
                     Text("랜덤 배치 실행", fontWeight = FontWeight.Bold)
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Button(
-                    onClick = {
-                        viewModel.clearSeats()
-                        keyboardController?.hide()
-                        focusManager.clearFocus()
-                    },
+                if (draft != null || saved != null) Button(
+                    onClick = if (draft != null) ({ viewModel.seatDraft = null }) else askBeforeClear("${grade}학년 ${classNum}반에 저장된 자리 배치를 지워요.", "자리 배치를 지울까요?", "지우기") { viewModel.clearSeats() },
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.05f), contentColor = SpaceTextSoft),
                     shape = RoundedCornerShape(6.dp)
                 ) {
-                    Text("지우기")
+                    Text(if (draft != null) "취소" else "지우기")
                 }
             }
         }
 
         // Draw Seat Grid
-        val grid = viewModel.activeSeatGrid
-        if (grid == null) {
+        val plan = draft ?: saved
+        if (draft != null) {
+            Button(onClick = { viewModel.saveSeats(); typed = false }, colors = ButtonDefaults.buttonColors(containerColor = NeonGreen, contentColor = Color.Black), shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth()) { Text("💾 이 자리로 저장", fontWeight = FontWeight.Bold) }
+            Text("아직 저장하지 않았어요. 저장하면 이 반 모두가 볼 수 있어요.", color = NeonAmber, fontSize = 12.sp)
+        }
+        if (plan == null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(32.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("배치된 교실 자리가 없습니다. 학생 이름을 기입하고 배치 버튼을 실행해 주세요.", color = SpaceTextSoft, fontSize = 12.5.sp, textAlign = TextAlign.Center)
+                Text("저장된 자리 배치가 없어요.", color = SpaceTextSoft, fontSize = 12.5.sp, textAlign = TextAlign.Center)
             }
         } else {
-            Text("🪑 배치 레이아웃 (${viewModel.seatCols}열 구성)", color = SpaceTextSoft, fontSize = 13.sp)
+            Text("🪑 배치 레이아웃 (${plan.cols}열 구성, 위가 칠판 쪽)", color = SpaceTextSoft, fontSize = 13.sp)
 
             Column(
                 modifier = Modifier
@@ -761,7 +781,8 @@ fun SeatTab(viewModel: MainViewModel) {
                     .border(1.dp, BorderGlow.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
                     .padding(14.dp)
             ) {
-                val cols = viewModel.seatCols
+                val grid = plan.names
+                val cols = plan.cols
                 val rows = (grid.size + cols - 1) / cols
 
                 for (r in 0 until rows) {

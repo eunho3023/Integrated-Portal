@@ -312,7 +312,7 @@ fun QaScreen(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("📢 질문은 우리 학교 모두가 볼 수 있어요.\n$NO_AI", fontSize = 11.sp, color = SpaceTextSoft)
+                    Text("📢 질문은 우리 학교 모두가 볼 수 있어요.", fontSize = 11.sp, color = SpaceTextSoft)
 
                     Spacer(modifier = Modifier.height(4.dp))
 
@@ -628,8 +628,6 @@ fun QuestionCard(
                             Text("💬 직접 답변", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Black, maxLines = 1)
                         }
                     }
-                } else {
-                    Text(NO_AI, fontSize = 11.sp, color = SpaceTextSoft)
                 }
 
                 OutlinedButton(

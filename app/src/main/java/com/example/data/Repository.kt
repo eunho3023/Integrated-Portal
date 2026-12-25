@@ -6,6 +6,7 @@ import com.google.firebase.database.ServerValue
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -19,6 +20,9 @@ suspend fun <T> Task<T>?.awaitTask(): T? = if (this == null) null else suspendCa
         }
     }
 }
+
+/** 한 반의 자리. 폰 DB에는 저장하지 않습니다. */
+data class SeatPlan(val names: List<String>, val cols: Int)
 
 /**
  * 로컬 DB에 먼저 반영하고 서버로 보냅니다. 서버가 거절하면 FirestoreSyncManager 가 서버 내용으로 되돌리고,
@@ -45,21 +49,10 @@ class AppRepository(private val appDao: AppDao) {
     private fun put(path: String, schoolId: String, id: Any, value: Any?) = send("$path/$schoolId", mapOf(id.toString() to value))
     private fun remove(path: String, schoolId: String, ids: List<Any>) = send("$path/$schoolId", ids.associate { it.toString() to null })
 
-    // 회원·친구
+    // 회원
     fun getAllUsersFlow(): Flow<List<UserEntity>> = appDao.getAllUsersFlow()
     /** 예전 버전이 폰에 평문으로 남긴 비밀번호를 지웁니다. */
     suspend fun erasePasswords() = appDao.erasePasswords()
-
-    fun getFriendsFlow(myUid: String): Flow<List<FriendEntity>> = appDao.getFriendsFlow(myUid)
-    suspend fun addFriend(myUid: String, friendUid: String, friendName: String, friendPhone: String = "") {
-        val friend = FriendEntity("$myUid-$friendUid", myUid, friendUid, friendName, friendPhone)
-        appDao.insertFriend(friend)
-        put("friends", myUid, friendUid, friend)
-    }
-    suspend fun removeFriend(myUid: String, friendUid: String) {
-        appDao.deleteFriend(myUid, friendUid)
-        remove("friends", myUid, listOf(friendUid))
-    }
 
     // 대여
     fun getRentalsFlow(schoolId: String): Flow<List<RentalEntity>> = appDao.getRentalsFlow(schoolId)
@@ -238,6 +231,16 @@ class AppRepository(private val appDao: AppDao) {
     suspend fun insertProjectEvaluation(e: ProjectEvaluationEntity) { appDao.insertProjectEvaluation(e); put("project_evaluations", e.schoolId, e.id, mapOf(
         "id" to e.id, "gid" to "${e.projectId}", "projectId" to e.projectId, "schoolId" to e.schoolId, "evaluatorName" to e.evaluatorName, "targetMemberName" to e.targetMemberName,
         "responsibilityScore" to e.responsibilityScore, "qualityScore" to e.qualityScore, "collaborationScore" to e.collaborationScore, "comment" to e.comment, "date" to e.date)) }
+
+    // 자리 배치: 반마다 한 벌만 저장합니다. 지울 때는 null 을 보냅니다.
+    suspend fun saveSeats(schoolId: String, classKey: String, seats: SeatPlan?) {
+        Fb.root.child("seats").child(schoolId).child(classKey).setValue(seats?.let {
+            mapOf("schoolId" to schoolId, "names" to it.names.joinToString("\n"), "cols" to it.cols, "savedAt" to System.currentTimeMillis())
+        }).awaitTask()
+    }
+    fun seatsFlow(schoolId: String, classKey: String): Flow<SeatPlan?> = values(Fb.root.child("seats").child(schoolId).child(classKey)).map { s ->
+        if (s.exists()) SeatPlan(s.str("names").split("\n"), s.int("cols", 5).coerceIn(1, 10)) else null
+    }
 
     // 시간표
     fun getTimetableFlow(schoolId: String, grade: String, classNum: String): Flow<List<TimetableEntity>> = appDao.getTimetableFlow(schoolId, grade, classNum)
