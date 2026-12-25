@@ -59,12 +59,18 @@ class MainActivity : ComponentActivity() {
             android.util.Log.e("FirebaseInit", "Failed to initialize FirebaseApp", e)
         }
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) com.example.data.Push.readTab(intent)
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
                 AppScaffold()
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        com.example.data.Push.readTab(intent)
     }
 }
 
@@ -80,6 +86,12 @@ fun AppScaffold() {
     var showApkDownloadInfoDialog by remember { mutableStateOf(false) }
 
     AppUpdateDialog()
+
+    // 알림을 눌러 들어오면 로그인된 뒤 그 메뉴를 엽니다.
+    val openTab = com.example.data.Push.openTab
+    LaunchedEffect(openTab, currentUser?.uid) {
+        if (openTab != null && currentUser != null) { viewModel.selectTab(openTab); com.example.data.Push.openTab = null }
+    }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
@@ -981,6 +993,7 @@ fun HomeScreen(viewModel: MainViewModel) {
         }
 
         if (currentUser != null) com.example.ui.screens.HomeScheduleCard(viewModel)
+        if (currentUser != null) com.example.ui.screens.PushCard(viewModel)
 
         // Quick Access Cards Grid for Logged-In Users or Guidance Card
         if (currentUser != null) {

@@ -172,6 +172,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val roleChanged = profile?.role != currentUser?.role
                 currentUser = profile
                 needsSchool = signedIn && profile == null
+                // 자동 로그인을 끈 사람도 알림은 계속 받도록, 로그인하지 않은 상태에서는 그대로 둡니다.
+                if (signedIn) Push.sync(getApplication(), profile)
                 if (isNewLogin || roleChanged) applyRoleAccess()
                 if (needsSchool) isAuthModalVisible = true
                 if (isNewLogin) {
@@ -407,6 +409,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         account({ showToast(it ?: "👥 ${user.displayName}님을 학교에서 내보냈습니다.") }) { authRepository.removeMember(user.schoolId, user.uid) }
 
     fun logout() {
+        Push.sync(getApplication(), null)
         authRepository.signOut()
         isAuthModalVisible = false
         showToast("로그아웃되었습니다.")
@@ -414,6 +417,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun withdrawUser(password: String, onResult: (String?) -> Unit) = account({
         if (it == null) showToast("회원 탈퇴가 완료되었습니다. 이용해 주셔서 감사합니다.")
+        if (it == null) Push.sync(getApplication(), null)
         onResult(it)
     }) { authRepository.deleteAccount(currentUser?.schoolId.orEmpty(), password) }
 
@@ -973,6 +977,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { saveOnline("기록 보기", done, "❌ 기록 보기를 바꿀 권한이 없어요.") { repository.setRecordAccess(school, changes); onSaved() } }
     }
 
+    /** 글이 저장된 뒤 다른 사람의 휴대폰에 알립니다. 실패해도 글은 그대로입니다. */
+    private fun announce(kind: String, key: String, id: Long) {
+        viewModelScope.launch { if (!Push.announce(kind, key, id)) showToast("🔕 글은 올라갔지만 휴대폰 알림은 보내지 못했어요.") }
+    }
+
     // -------------------------------------------------------------
     // SCHEDULES
     // -------------------------------------------------------------
@@ -998,7 +1007,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val school = effectiveSchoolId
         viewModelScope.launch {
-            saveOnline("일정", if (isNew) "🗓️ 일정을 올렸어요." else "🗓️ 일정을 고쳤어요.", "❌ 일정을 저장할 권한이 없어요.") { repository.saveSchedule(school, schedule); onSaved() }
+            saveOnline("일정", if (isNew) "🗓️ 일정을 올렸어요." else "🗓️ 일정을 고쳤어요.", "❌ 일정을 저장할 권한이 없어요.") { repository.saveSchedule(school, schedule); onSaved(); if (isNew) announce("schedule", schedule.key, schedule.id) }
         }
     }
 
@@ -1026,7 +1035,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!allow(isTeacher(), "교사")) return
         val school = effectiveSchoolId
         viewModelScope.launch {
-            saveOnline("공지", if (isNew) "📢 공지를 올렸어요." else "📢 공지를 고쳤어요.", "❌ 공지를 저장할 권한이 없어요.") { repository.saveNotice(school, notice); onSaved() }
+            saveOnline("공지", if (isNew) "📢 공지를 올렸어요." else "📢 공지를 고쳤어요.", "❌ 공지를 저장할 권한이 없어요.") { repository.saveNotice(school, notice); onSaved(); if (isNew) announce("notice", "all", notice.id) }
         }
     }
 

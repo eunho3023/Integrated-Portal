@@ -271,6 +271,14 @@
         }
       }
     },
+    "push_log": {
+      "$schoolId": {
+        "$uid": {
+          ".write": "auth != null && ((newData.exists() && auth.uid === $uid && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && root.child('users/'+auth.uid).child('role').val() !== 'student') || (!newData.exists() && !newData.parent().parent().parent().child('users').child($uid).exists()))",
+          ".validate": "newData.isNumber() && newData.val() !== data.val()"
+        }
+      }
+    },
     "record_access": {
       "$schoolId": {
         ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && root.child('users/'+auth.uid).child('role').val() === 'teacher'",

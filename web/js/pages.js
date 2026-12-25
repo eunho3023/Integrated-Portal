@@ -1,6 +1,6 @@
-import { at, col, add, patch, drop, list, newId, state, can, ROLES, set, update, remove, push, get, increment } from './db.js';
+import { auth, at, col, add, patch, drop, list, newId, state, can, ROLES, set, update, remove, push, get, increment } from './db.js';
 import { query, orderByChild, equalTo } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
-import { h, card, form, field, btn, tag, table, empty, num, won, ymd, run, live, askBox, formBox, copyBtns, clockCard } from './ui.js';
+import { h, card, form, field, btn, tag, table, empty, num, won, ymd, run, toast, live, askBox, formBox, copyBtns, clockCard } from './ui.js';
 import { meals } from './neis.js';
 import { newInviteCode } from './auth.js';
 
@@ -54,14 +54,22 @@ function mealCard() {
   return card('🍱 급식', h('div', { cls: 'row' }, input), out);
 }
 const go = (keys) => keys.filter((k) => can(PAGES[k].role || 'student')).map((k) => h('a', { href: `#${k}`, cls: `a-${k === 'timetable' ? 'cyan' : PAGES[k].accent}` }, PAGES[k].title));
+// 글이 저장된 뒤 앱을 쓰는 사람들의 휴대폰에 알립니다 (functions/api/notify.js). 실패해도 글은 그대로입니다.
+async function announce(kind, key, id) {
+  try {
+    const res = await fetch('/api/notify', { method: 'POST', headers: { authorization: `Bearer ${await auth.currentUser.getIdToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ kind, key, id: String(id) }) });
+    if (!res.ok) throw new Error(`알림 서버 응답 ${res.status}`);
+  } catch (e) { console.warn(e); toast('글은 올라갔지만 휴대폰 알림은 보내지 못했어요.'); }
+}
 // 고정한 공지를 먼저, 그다음 새 공지부터 보여 줍니다. 앱의 noticesFlow(Repository.kt)와 같습니다.
 const byNotice = (a) => newest(a).sort((x, y) => Number(!!y.pinned) - Number(!!x.pinned));
 const editNotice = (n) => { const id = n?.id ?? newId(); // 저장이 늦어 다시 눌러도 같은 공지로 저장됩니다.
   formBox(n ? '✏️ 공지 고치기' : '📢 공지 쓰기', [field('제목', 'title', { maxlength: 80, value: n?.title, wide: true }), field('내용', 'content', { area: true, rows: 6, maxlength: 3000, value: n?.content, wide: true }),
     field('보이는 자리', 'pin', { value: n?.pinned ? '1' : '', options: [['', '새 글 순서대로'], ['1', '📌 맨 위에 고정']], wide: true })], n ? '저장' : '올리기',
-  ({ title, content, pin }) => {
+  async ({ title, content, pin }) => {
     if (!title || !content) throw new Error('제목과 내용을 모두 적어 주세요.');
-    return set(col('notices', id), { id: Number(id), schoolId: state.profile.schoolId, title, content, pinned: !!pin, authorName: n?.authorName ?? state.profile.displayName, date: n?.date ?? today() });
+    await set(col('notices', id), { id: Number(id), schoolId: state.profile.schoolId, title, content, pinned: !!pin, authorName: n?.authorName ?? state.profile.displayName, date: n?.date ?? today() });
+    if (!n) announce('notice', 'all', id);
   }, { done: n ? '공지를 고쳤어요.' : '공지를 올렸어요.' }); };
 const noticeInfo = (n) => h('span', { cls: 'muted' }, `${n.date} · ${n.authorName}`);
 function noticeHome(listen) {
@@ -105,9 +113,10 @@ function plans(watch, listen) {
   const editPlan = (p) => { const id = p?.id ?? newId(), key = classKey();
     formBox(p ? '✏️ 일정 고치기' : `🗓️ ${G()} ${C()} 일정 쓰기`, [field('종류', 'kind', { options: Object.keys(KINDS), value: p?.kind }), field('날짜', 'date', { type: 'date', max: '2099-12-31', value: p?.date ?? today() }), field('제목', 'title', { maxlength: 60, value: p?.title, wide: true, placeholder: '수학 익힘책 32쪽' }),
       field('메모 (선택)', 'memo', { area: true, rows: 3, maxlength: 1000, required: false, value: p?.memo, wide: true }), !p && can('staff') && field('누구에게', 'scope', { options: [['', `${G()} ${C()}`], ['all', '학교 전체']], wide: true })], p ? '저장' : '올리기',
-    ({ kind, date, title, memo, scope }) => {
+    async ({ kind, date, title, memo, scope }) => {
       if (!title) throw new Error('제목을 적어 주세요.');
-      return set(col('schedules', `${p?.key ?? (scope || key)}/${id}`), { id: Number(id), schoolId: state.profile.schoolId, kind, date, title, memo, authorName: p?.authorName ?? state.profile.displayName });
+      await set(col('schedules', `${p?.key ?? (scope || key)}/${id}`), { id: Number(id), schoolId: state.profile.schoolId, kind, date, title, memo, authorName: p?.authorName ?? state.profile.displayName });
+      if (!p) announce('schedule', scope || key, id);
     }, { done: p ? '일정을 고쳤어요.' : '일정을 올렸어요.' }); };
   const one = (p) => h('div', { cls: 'notice' }, planRow(p), p.memo && h('p', { cls: 'pre' }, p.memo), mine(p) && h('div', { cls: 'row' }, btn('고치기', () => editPlan(p), { cls: 'small', 'aria-label': `${p.title} 고치기` }),
     btn('삭제', () => drop('schedules', `${p.key}/${p.id}`), { cls: 'small danger', 'aria-label': `${p.title} 삭제`, yes: '삭제', ask: `이 일정을 삭제할까요?\n\n${p.title}\n지우면 되돌릴 수 없어요.`, done: '일정을 삭제했어요.' })));
@@ -559,7 +568,7 @@ const memberTable = (users, access) => table(['이름', '학년·반·번호', '
   const me = u.id === state.user.uid, now = access[u.id];
   return [u.displayName, u.role === 'teacher' ? '–' : h('span', {}, student(u.grade, u.classNum, u.num), ' ', btn('✏️', () => editClass(u), { cls: 'small icon', 'aria-label': `${u.displayName} 학년과 반 바꾸기` })), me ? tag('나 · 교사') : h('select', { 'aria-label': `${u.displayName} 역할`, onchange: (e) => run(() => update(at(`users/${u.id}`), { role: e.target.value }), '역할을 바꿨어요.') }, Object.entries(ROLES).map(([k, t]) => h('option', { value: k, selected: k === u.role }, t))),
     u.role === 'teacher' ? '–' : h('div', { cls: 'row' }, btn(now ? `✓ ${keyText(now)}` : '열기', () => openRecords(u, now, access), { cls: 'small', 'aria-label': `${u.displayName} 기록 보기 정하기` }), now && btn('닫기', () => drop('record_access', u.id), { cls: 'small plain', yes: '닫기', ask: `${u.displayName} 님이 자기 기록을 못 보게 할까요?\n\n기록은 지워지지 않아요.`, done: '기록을 닫았어요.' })),
-    !me && btn('내보내기', () => update(at('/'), { [`users/${u.id}`]: null, [`record_access/${state.profile.schoolId}/${u.id}`]: null }), { cls: 'small danger', ask: `${u.displayName} 님을 학교에서 내보낼까요?` })];
+    !me && btn('내보내기', () => update(at('/'), { [`users/${u.id}`]: null, [`record_access/${state.profile.schoolId}/${u.id}`]: null, [`push_log/${state.profile.schoolId}/${u.id}`]: null }), { cls: 'small danger', ask: `${u.displayName} 님을 학교에서 내보낼까요?` })];
 }));
 
 // 이름, 순서, 색은 앱의 메뉴(MainActivity.kt)와 같습니다.

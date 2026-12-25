@@ -192,6 +192,14 @@ test('내 기록은 교사가 확인해 준 것만 본다', async () => {
   await ok(set(acc('t'), key)); await ok(update(ref(as('s')), { 'users/s': null, 'record_access/A/s': null }));
   await ok(set(acc('t', 's2'), key)); await ok(update(ref(as('t')), { 'users/s2': null, 'record_access/A/s2': null }));
 });
+test('알림은 글 하나에 한 번만 보낸다', async () => {
+  const log = (uid, who = uid, school = 'A') => ref(as(uid), `push_log/${school}/${who}`);
+  for (const uid of ['t', 'f', 'l']) { await ok(set(log(uid), 1)); await no(set(log(uid), 1)); await ok(set(log(uid), 2)); await no(get(log(uid))); }
+  await no(set(log('s'), 1)); await no(set(log('t', 'f'), 3)); await no(set(log('t', 't', 'B'), 3)); await no(set(log('t'), 'x'));
+  // 회원 정보와 함께일 때만 지운다. 따로 지우면 같은 글을 다시 알릴 수 있기 때문이다.
+  await no(remove(log('t'))); await no(remove(log('t', 'f')));
+  await ok(update(ref(as('l')), { 'users/l': null, 'push_log/A/l': null })); await ok(update(ref(as('t')), { 'users/f': null, 'record_access/A/f': null, 'push_log/A/f': null }));
+});
 const G = { id: 1766570000001, schoolId: 'A', title: 'g', ownerUid: 's', membersData: 's' }, gid = String(G.id), work = { schoolId: 'A', gid, projectId: G.id, taskName: 't', status: '대기' };
 test('모둠 자료는 만든 사람, 승인된 모둠원, 교사만 바꾼다', async () => {
   await ok(set(ref(as('s'), `project_groups/A/${gid}`), G));

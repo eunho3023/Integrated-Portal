@@ -23,3 +23,8 @@ debug.keystore.base64
 node_modules/
 *-debug.log
 .firebase/
+
+# 알림을 보내는 비밀 열쇠(서비스 계정). 공개 저장소이므로 절대 올리지 않습니다.
+integrated-portal-ea306-*.json
+.dev.vars
+.wrangler/
