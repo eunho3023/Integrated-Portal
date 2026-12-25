@@ -224,6 +224,8 @@ fun CleanTab(viewModel: MainViewModel) {
 // -----------------------------------------------------------------
 @Composable
 fun FundTab(viewModel: MainViewModel) {
+    var editing by remember { mutableStateOf<FundEntity?>(null) }
+    editing?.let { FundEditDialog(viewModel, it) { editing = null } }
     val funds by viewModel.funds.collectAsState()
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -404,7 +406,7 @@ fun FundTab(viewModel: MainViewModel) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     val badgeColor = if (item.type == "수입") NeonGreen else NeonRed
                                     Text(
@@ -420,10 +422,8 @@ fun FundTab(viewModel: MainViewModel) {
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(item.title, color = SpaceText, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                                 }
-                                if (item.memo.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(item.memo, color = SpaceTextSoft, fontSize = 11.sp)
-                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(listOf(item.date, item.memo).filter { it.isNotEmpty() }.joinToString(" · "), color = SpaceTextSoft, fontSize = 11.sp)
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -434,6 +434,9 @@ fun FundTab(viewModel: MainViewModel) {
                                     fontSize = 13.5.sp
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
+                                IconButton(onClick = { editing = item }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.Edit, contentDescription = "${item.title} 내역 고치기", tint = NeonCyan, modifier = Modifier.size(16.dp))
+                                }
                                 key(item.id) { IconButton(onClick = askBeforeClear("${item.type} · ${item.title} · ${item.amount.toLocaleString()}원", "이 내역을 삭제할까요?", "삭제") { viewModel.deleteFund(item) }, modifier = Modifier.size(24.dp)) {
                                     Icon(Icons.Default.Delete, contentDescription = "${item.title} 내역 삭제", tint = NeonRed, modifier = Modifier.size(16.dp))
                                 } }

@@ -9,7 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -17,7 +16,6 @@ import com.example.data.Schedule
 import com.example.ui.theme.*
 import com.example.viewmodel.MainViewModel
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -118,7 +116,6 @@ private fun ScheduleDialog(viewModel: MainViewModel, schedule: Schedule?, onClos
     var memo by remember { mutableStateOf(schedule?.memo.orEmpty()) }
     var date by remember { mutableStateOf(schedule?.date ?: today()) }
     var whole by remember { mutableStateOf(false) }
-    val context = LocalContext.current
     val colors = TextFieldDefaults.colors(
         focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText,
         focusedLabelColor = NeonMagenta, unfocusedLabelColor = SpaceTextSoft
@@ -130,11 +127,7 @@ private fun ScheduleDialog(viewModel: MainViewModel, schedule: Schedule?, onClos
                     colors = FilterChipDefaults.filterChipColors(labelColor = SpaceTextSoft, selectedContainerColor = color.copy(alpha = 0.25f), selectedLabelColor = color))
             }
         }
-        OutlinedButton(onClick = {
-            val now = Calendar.getInstance().apply { date.split("-").mapNotNull { it.toIntOrNull() }.let { if (it.size == 3) set(it[0], it[1] - 1, it[2]) } }
-            android.app.DatePickerDialog(context, { _, y, m, d -> date = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d) },
-                now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).show()
-        }, modifier = Modifier.fillMaxWidth()) { Text("📅 날짜: $date", color = SpaceText) }
+        DateButton(date) { date = it }
         OutlinedTextField(title, { title = it.take(60) }, label = { Text("제목", fontSize = 12.sp) }, placeholder = { Text("수학 익힘책 32쪽") }, singleLine = true, colors = colors, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(memo, { memo = it.take(1000) }, label = { Text("메모 (선택)", fontSize = 12.sp) }, minLines = 3, maxLines = 6, colors = colors, modifier = Modifier.fillMaxWidth())
         if (schedule == null && viewModel.isStaffUp()) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { whole = !whole }) {

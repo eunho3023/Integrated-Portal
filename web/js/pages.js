@@ -29,7 +29,7 @@ function classPicker(onchange, ownOnly) {
 }
 const G = () => `${pickClass.grade}학년`, C = () => `${pickClass.cls}반`, classKey = () => `${G()}-${C()}`;
 const student = (g, c, n) => `${String(g).replace('학년', '')}학년 ${String(c).replace('반', '')}반 ${n}번`;
-const person = () => [field('학년', 'grade', { type: 'number', min: 1, max: 6, value: state.profile.grade }), field('반', 'classNum', { type: 'number', min: 1, max: 30, value: state.profile.classNum }), field('번호', 'num', { type: 'number', min: 1, max: 60 }), field('이름', 'name', { maxlength: 30 })];
+const person = (p = state.profile) => [field('학년', 'grade', { type: 'number', min: 1, max: 6, value: p.grade }), field('반', 'classNum', { type: 'number', min: 1, max: 30, value: p.classNum }), field('번호', 'num', { type: 'number', min: 1, max: 60, value: p.num }), field('이름', 'name', { maxlength: 30, value: p.name })];
 // 학생이 자기 기록만 찾아 읽을 때 쓰는 값입니다. 앱의 studentKey(Models.kt)와 같습니다.
 const studentKey = (r) => `${r.grade}-${r.classNum}-${r.num}-${r.name}`;
 const splitKey = (k) => { const [, grade, classNum, num, name] = /^(\d+)학년-(\d+)반-(\d+)-(.+)$/.exec(k) || []; return { grade, classNum, num, name }; };
@@ -287,15 +287,25 @@ const checkPage = (name, states) => (watch, listen) => {
 };
 
 /* ---------- 상벌점 ---------- */
+// 칸만 바꿔 보냅니다. 그 사이 지워진 기록이면 서버가 거절해서 되살아나지 않습니다.
+const fix = async (name, id, data) => {
+  try { await patch(name, id, data); } catch (e) {
+    if (!(await get(col(name, id))).exists()) throw new Error('그 사이 지워진 기록이에요. 새로 등록해 주세요.');
+    throw e;
+  }
+};
+const meritFields = (l) => [...person(l && { ...l, grade: parseInt(l.grade), classNum: parseInt(l.classNum) }), field('구분', 'kind', { options: ['상점', '벌점'], value: l?.score < 0 ? '벌점' : '상점' }), field('점수', 'score', { type: 'number', min: 1, max: 100, value: l ? Math.abs(l.score) : 1 }), field('사유', 'reason', { maxlength: 100, value: l?.reason, wide: true })];
+const meritOf = (d) => ({ ...classOf(d), score: d.kind === '벌점' ? -Number(d.score) : Number(d.score), reason: d.reason });
+const editMerit = (l) => formBox('✏️ 상벌점 고치기', [...meritFields(l), field('날짜', 'date', { type: 'date', value: l.date, wide: true })], '저장', (d) => fix('merit_logs', l.id, { ...meritOf(d), date: d.date }), { done: '기록을 고쳤어요.' });
 const merits = (watch) => [
-  card('⭐ 상벌점 가감 등록', form([...person(), field('구분', 'kind', { options: ['상점', '벌점'] }), field('점수', 'score', { type: 'number', min: 1, max: 100, value: 1 }), field('사유', 'reason', { maxlength: 100, wide: true })], '등록',
-    (d) => add('merit_logs', { ...classOf(d), score: d.kind === '벌점' ? -Number(d.score) : Number(d.score), reason: d.reason, date: today() }), { done: '등록했어요.' })),
+  card('⭐ 상벌점 가감 등록', form(meritFields(), '등록',
+    (d) => add('merit_logs', { ...meritOf(d), date: today() }), { done: '등록했어요.' })),
   watch(col('merit_logs'), (s) => {
     const logs = newest(list(s)), sum = new Map();
     for (const l of logs) { const k = `${student(l.grade, l.classNum, l.num)} ${l.name}`; sum.set(k, (sum.get(k) || 0) + Number(l.score)); }
     const sign = (n) => (n > 0 ? `+${n}` : n);
     return [card('🏆 학급 누적 상벌점 순위 (실시간)', table(['학생', '합계'], [...sum].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, num(sign(n))]))),
-      card('📋 부여 내역 로그', table(['날짜', '학생', '사유', '점수', ''], logs.map((l) => [l.date, [l.name, h('div', { cls: 'muted' }, student(l.grade, l.classNum, l.num))], l.reason, num(sign(Number(l.score))), btn('삭제', () => drop('merit_logs', l.id), { cls: 'small danger', ask: '이 기록을 삭제할까요?' })])), h('div', {}, clearBtn('merit_logs', () => logs, '우리 학교의 상벌점 기록을 모두 지워요.')))];
+      card('📋 부여 내역 로그', table(['날짜', '학생', '사유', '점수', ''], logs.map((l) => [l.date, [l.name, h('div', { cls: 'muted' }, student(l.grade, l.classNum, l.num))], l.reason, num(sign(Number(l.score))), h('div', { cls: 'row' }, btn('고치기', () => editMerit(l), { cls: 'small' }), btn('삭제', () => drop('merit_logs', l.id), { cls: 'small danger', ask: '이 기록을 삭제할까요?' }))])), h('div', {}, clearBtn('merit_logs', () => logs, '우리 학교의 상벌점 기록을 모두 지워요.')))];
   }),
 ];
 
@@ -330,13 +340,15 @@ const cleaning = (watch) => [
 ];
 
 /* ---------- 학급비 ---------- */
+const fundFields = (x) => [field('구분', 'type', { options: ['수입', '지출'], value: x?.type }), field('항목', 'title', { maxlength: 50, value: x?.title }), field('금액(원)', 'amount', { type: 'number', min: 1, max: 100000000, value: x?.amount }), field('메모', 'memo', { required: false, maxlength: 100, value: x?.memo })];
+const editFund = (x) => formBox('✏️ 학급비 내역 고치기', [...fundFields(x), field('날짜', 'date', { type: 'date', value: x.date, wide: true })], '저장', (d) => fix('funds', x.id, { ...d, amount: Number(d.amount) }), { done: '내역을 고쳤어요.' });
 const funds = (watch) => [
-  card('💰 학급 자금 변동 내역 등록', form([field('구분', 'type', { options: ['수입', '지출'] }), field('항목', 'title', { maxlength: 50 }), field('금액(원)', 'amount', { type: 'number', min: 1, max: 100000000 }), field('메모', 'memo', { required: false, maxlength: 100 })], '등록',
+  card('💰 학급 자금 변동 내역 등록', form(fundFields(), '등록',
     (d) => add('funds', { ...d, amount: Number(d.amount), date: today() }), { done: '등록했어요.' })),
   watch(col('funds'), (s) => {
     const a = newest(list(s)), total = (t) => a.filter((x) => x.type === t).reduce((n, x) => n + Number(x.amount), 0);
     return [h('div', { cls: 'grid' }, [['💰 누적 수입', total('수입'), 'green'], ['💸 누적 지출', total('지출'), 'red'], ['🏦 현재 잔액', total('수입') - total('지출'), 'cyan']].map(([t, n, c]) => h('div', { cls: `a-${c}` }, card(t, h('span', { cls: 'big' }, won(n)))))),
-      card('📋 자금 내역 장부', table(['날짜', '항목', '금액', ''], a.map((x) => [x.date, [x.title, x.memo && h('div', { cls: 'muted' }, x.memo)], num(`${x.type === '지출' ? '−' : '+'}${won(x.amount)}`), btn('삭제', () => drop('funds', x.id), { cls: 'small danger', ask: '이 내역을 삭제할까요?' })])), h('div', {}, clearBtn('funds', () => a, '우리 학교의 수입과 지출 내역을 모두 지워요.')))];
+      card('📋 자금 내역 장부', table(['날짜', '항목', '금액', ''], a.map((x) => [x.date, [x.title, x.memo && h('div', { cls: 'muted' }, x.memo)], num(`${x.type === '지출' ? '−' : '+'}${won(x.amount)}`), h('div', { cls: 'row' }, btn('고치기', () => editFund(x), { cls: 'small' }), btn('삭제', () => drop('funds', x.id), { cls: 'small danger', ask: '이 내역을 삭제할까요?' }))])), h('div', {}, clearBtn('funds', () => a, '우리 학교의 수입과 지출 내역을 모두 지워요.')))];
   }),
 ];
 

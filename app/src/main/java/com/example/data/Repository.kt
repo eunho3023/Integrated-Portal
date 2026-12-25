@@ -143,6 +143,9 @@ class AppRepository(private val appDao: AppDao) {
     // 상벌점
     fun getMeritLogsFlow(schoolId: String): Flow<List<MeritLogEntity>> = appDao.getMeritLogsFlow(schoolId)
     suspend fun insertMeritLog(log: MeritLogEntity) { appDao.insertMeritLog(log); put("merit_logs", log.schoolId, log.id, log) }
+    /** 칸만 바꿔 보냅니다. 그 사이 지워진 기록이면 서버가 거절해서 되살아나지 않습니다. */
+    suspend fun editMeritLog(log: MeritLogEntity) { appDao.insertMeritLog(log); send("merit_logs/${log.schoolId}/${log.id}", mapOf(
+        "grade" to log.grade, "classNum" to log.classNum, "num" to log.num, "name" to log.name, "studentKey" to log.studentKey, "score" to log.score, "reason" to log.reason, "date" to log.date)) }
     suspend fun deleteMeritLog(log: MeritLogEntity) { appDao.deleteMeritLog(log); remove("merit_logs", log.schoolId, listOf(log.id)) }
     suspend fun clearMeritLogs(schoolId: String, ids: List<Long>) { appDao.clearMeritLogs(schoolId); remove("merit_logs", schoolId, ids) }
 
@@ -158,6 +161,8 @@ class AppRepository(private val appDao: AppDao) {
     // 학급비
     fun getFundsFlow(schoolId: String): Flow<List<FundEntity>> = appDao.getFundsFlow(schoolId)
     suspend fun insertFund(fund: FundEntity) { appDao.insertFund(fund); put("funds", fund.schoolId, fund.id, fund) }
+    suspend fun editFund(fund: FundEntity) { appDao.insertFund(fund); send("funds/${fund.schoolId}/${fund.id}", mapOf(
+        "type" to fund.type, "title" to fund.title, "amount" to fund.amount, "memo" to fund.memo, "date" to fund.date)) }
     suspend fun deleteFund(fund: FundEntity) { appDao.deleteFund(fund); remove("funds", fund.schoolId, listOf(fund.id)) }
     suspend fun clearFunds(schoolId: String, ids: List<Long>) { appDao.clearFunds(schoolId); remove("funds", schoolId, ids) }
 

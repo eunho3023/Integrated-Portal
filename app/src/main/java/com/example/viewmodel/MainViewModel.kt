@@ -759,6 +759,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun editMeritLog(log: MeritLogEntity) {
+        if (!allow(isTeacher(), "교사")) return
+        viewModelScope.launch {
+            repository.editMeritLog(log)
+            showToast("✏️ 상벌점 기록을 고쳤어요.")
+        }
+    }
+
     fun deleteMeritLog(log: MeritLogEntity) {
         if (!allow(isTeacher(), "교사")) return
         viewModelScope.launch {
@@ -833,6 +841,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val fund = FundEntity(id, schoolId, type, title, amount, memo, todayDateString)
             repository.insertFund(fund)
             showToast("💰 [$type] ${title} 등록 완료.")
+        }
+    }
+
+    fun editFund(fund: FundEntity) {
+        if (!allow(isStaffUp(), "학생회")) return
+        viewModelScope.launch {
+            repository.editFund(fund)
+            showToast("✏️ 학급비 내역을 고쳤어요.")
         }
     }
 

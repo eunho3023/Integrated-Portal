@@ -203,6 +203,18 @@ test('내 기록은 교사가 확인해 준 것만 본다', async () => {
   await ok(set(acc('t'), key)); await ok(update(ref(as('s')), { 'users/s': null, 'record_access/A/s': null }));
   await ok(set(acc('t', 's2'), key)); await ok(update(ref(as('t')), { 'users/s2': null, 'record_access/A/s2': null }));
 });
+test('상벌점은 교사만, 학급비는 학생회부터 고치고, 지워진 기록은 되살아나지 않는다', async () => {
+  const log = { schoolId: 'A', grade: '1학년', classNum: '1반', num: '7', name: '가', studentKey: '1학년-1반-7-가', score: 1, reason: 'r', date: '2026-12-25' }, fund = { schoolId: 'A', type: '수입', title: 't', amount: 1, memo: '', date: '2026-12-25' };
+  const { schoolId: _, ...toLog } = { ...log, num: '8', studentKey: '1학년-1반-8-가', score: -2 }, { schoolId: __, ...toFund } = { ...fund, type: '지출', amount: 500 };
+  for (const [p, v, to, yes, not] of [['merit_logs', log, toLog, ['t'], ['f', 'l', 's', 'x']], ['funds', fund, toFund, ['t', 'f'], ['l', 's', 'x']]]) {
+    const at = (uid, id = 1) => ref(as(uid), `${p}/A/${id}`);
+    await ok(set(at('t'), v));
+    for (const uid of not) await no(update(at(uid), to)); for (const uid of yes) await ok(update(at(uid), to));
+    for (const uid of yes) await no(update(at(uid, 2), to));
+    await no(update(at('t'), { schoolId: 'B' }));
+  }
+  await no(update(ref(as('t'), 'merit_logs/A/1'), { num: '9' }));
+});
 test('알림은 글 하나에 한 번만 보낸다', async () => {
   const log = (uid, who = uid, school = 'A') => ref(as(uid), `push_log/${school}/${who}`);
   for (const uid of ['t', 'f', 'l']) { await ok(set(log(uid), 1)); await no(set(log(uid), 1)); await ok(set(log(uid), 2)); await no(get(log(uid))); }
