@@ -864,6 +864,7 @@ fun MeritCheckTab(viewModel: MainViewModel) {
                         Column(Modifier.weight(1f)) {
                             Text("${log.grade} ${log.classNum} ${log.num}번 ${log.name}", color = SpaceText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Text("${log.reason} · ${log.date}", color = SpaceTextSoft, fontSize = 11.sp)
+                            EditedLine(log.editedBy, log.editedAt)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(

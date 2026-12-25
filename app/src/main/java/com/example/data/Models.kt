@@ -106,7 +106,9 @@ data class MeritLogEntity(
     val name: String,
     val score: Int,
     val reason: String,
-    val date: String
+    val date: String,
+    val editedBy: String? = null, // 마지막으로 고친 사람. 고친 적이 없으면 비어 있습니다.
+    val editedAt: Long? = null
 ) {
     /** 학생이 자기 기록만 찾아 읽을 때 쓰는 값. 웹의 studentKey(pages.js)와 같습니다. */
     val studentKey: String get() = "$grade-$classNum-$num-$name"
@@ -129,7 +131,9 @@ data class FundEntity(
     val title: String,
     val amount: Int,
     val memo: String,
-    val date: String
+    val date: String,
+    val editedBy: String? = null,
+    val editedAt: Long? = null
 )
 
 @Entity(tableName = "votes")

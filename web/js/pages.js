@@ -1,5 +1,5 @@
 import { auth, at, col, add, patch, drop, list, newId, state, can, ROLES, set, update, remove, push, get, increment } from './db.js';
-import { query, orderByChild, equalTo } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
+import { query, orderByChild, equalTo, serverTimestamp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
 import { h, card, form, field, btn, tag, table, empty, num, won, ymd, run, toast, live, askBox, formBox, copyBtns, clockCard } from './ui.js';
 import { meals } from './neis.js';
 import { newInviteCode } from './auth.js';
@@ -302,11 +302,13 @@ const checkPage = (name, states) => (watch, listen) => {
 /* ---------- 상벌점 ---------- */
 // 칸만 바꿔 보냅니다. 그 사이 지워진 기록이면 서버가 거절해서 되살아나지 않습니다.
 const fix = async (name, id, data) => {
-  try { await patch(name, id, data); } catch (e) {
+  // 고친 사람과 때를 함께 남깁니다. 서버가 본인과 지금이 맞는지 확인합니다.
+  try { await patch(name, id, { ...data, editedUid: state.user.uid, editedBy: state.profile.displayName ?? null, editedAt: serverTimestamp() }); } catch (e) {
     if (!(await get(col(name, id))).exists()) throw new Error('그 사이 지워진 기록이에요. 새로 등록해 주세요.');
     throw e;
   }
 };
+const editedLine = (x) => x.editedAt && h('div', { cls: 'muted' }, `✏️ ${x.editedBy ?? ''} 고침 · ${new Date(x.editedAt).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`);
 const meritFields = (l) => [...person(l && { ...l, grade: parseInt(l.grade), classNum: parseInt(l.classNum) }), field('구분', 'kind', { options: ['상점', '벌점'], value: l?.score < 0 ? '벌점' : '상점' }), field('점수', 'score', { type: 'number', min: 1, max: 100, value: l ? Math.abs(l.score) : 1 }), field('사유', 'reason', { maxlength: 100, value: l?.reason, wide: true })];
 const meritOf = (d) => ({ ...classOf(d), score: d.kind === '벌점' ? -Number(d.score) : Number(d.score), reason: d.reason });
 const editMerit = (l) => formBox('✏️ 상벌점 고치기', [...meritFields(l), field('날짜', 'date', { type: 'date', value: l.date, wide: true })], '저장', (d) => fix('merit_logs', l.id, { ...meritOf(d), date: d.date }), { done: '기록을 고쳤어요.' });
@@ -318,7 +320,7 @@ const merits = (watch) => [
     for (const l of logs) { const k = `${student(l.grade, l.classNum, l.num)} ${l.name}`; sum.set(k, (sum.get(k) || 0) + Number(l.score)); }
     const sign = (n) => (n > 0 ? `+${n}` : n);
     return [card('🏆 학급 누적 상벌점 순위 (실시간)', table(['학생', '합계'], [...sum].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, num(sign(n))]))),
-      card('📋 부여 내역 로그', table(['날짜', '학생', '사유', '점수', ''], logs.map((l) => [l.date, [l.name, h('div', { cls: 'muted' }, student(l.grade, l.classNum, l.num))], l.reason, num(sign(Number(l.score))), h('div', { cls: 'row' }, btn('고치기', () => editMerit(l), { cls: 'small' }), btn('삭제', () => drop('merit_logs', l.id), { cls: 'small danger', ask: '이 기록을 삭제할까요?' }))])), h('div', { cls: 'row' }, copyBtns('상벌점', () => meritRows(logs)), clearBtn('merit_logs', () => logs, '우리 학교의 상벌점 기록을 모두 지워요.')))];
+      card('📋 부여 내역 로그', table(['날짜', '학생', '사유', '점수', ''], logs.map((l) => [l.date, [l.name, h('div', { cls: 'muted' }, student(l.grade, l.classNum, l.num))], [l.reason, editedLine(l)], num(sign(Number(l.score))), h('div', { cls: 'row' }, btn('고치기', () => editMerit(l), { cls: 'small' }), btn('삭제', () => drop('merit_logs', l.id), { cls: 'small danger', ask: '이 기록을 삭제할까요?' }))])), h('div', { cls: 'row' }, copyBtns('상벌점', () => meritRows(logs)), clearBtn('merit_logs', () => logs, '우리 학교의 상벌점 기록을 모두 지워요.')))];
   }),
 ];
 
@@ -361,7 +363,7 @@ const funds = (watch) => [
   watch(col('funds'), (s) => {
     const a = newest(list(s)), total = (t) => a.filter((x) => x.type === t).reduce((n, x) => n + Number(x.amount), 0);
     return [h('div', { cls: 'grid' }, [['💰 누적 수입', total('수입'), 'green'], ['💸 누적 지출', total('지출'), 'red'], ['🏦 현재 잔액', total('수입') - total('지출'), 'cyan']].map(([t, n, c]) => h('div', { cls: `a-${c}` }, card(t, h('span', { cls: 'big' }, won(n)))))),
-      card('📋 자금 내역 장부', table(['날짜', '항목', '금액', ''], a.map((x) => [x.date, [x.title, x.memo && h('div', { cls: 'muted' }, x.memo)], num(`${x.type === '지출' ? '−' : '+'}${won(x.amount)}`), h('div', { cls: 'row' }, btn('고치기', () => editFund(x), { cls: 'small' }), btn('삭제', () => drop('funds', x.id), { cls: 'small danger', ask: '이 내역을 삭제할까요?' }))])), h('div', { cls: 'row' }, copyBtns('학급비', () => fundRows(a)), clearBtn('funds', () => a, '우리 학교의 수입과 지출 내역을 모두 지워요.')))];
+      card('📋 자금 내역 장부', table(['날짜', '항목', '금액', ''], a.map((x) => [x.date, [x.title, x.memo && h('div', { cls: 'muted' }, x.memo), editedLine(x)], num(`${x.type === '지출' ? '−' : '+'}${won(x.amount)}`), h('div', { cls: 'row' }, btn('고치기', () => editFund(x), { cls: 'small' }), btn('삭제', () => drop('funds', x.id), { cls: 'small danger', ask: '이 내역을 삭제할까요?' }))])), h('div', { cls: 'row' }, copyBtns('학급비', () => fundRows(a)), clearBtn('funds', () => a, '우리 학교의 수입과 지출 내역을 모두 지워요.')))];
   }),
 ];
 

@@ -761,8 +761,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun editMeritLog(log: MeritLogEntity) {
         if (!allow(isTeacher(), "교사")) return
+        val me = currentUser ?: return
         viewModelScope.launch {
-            repository.editMeritLog(log)
+            repository.editMeritLog(log.copy(editedBy = me.displayName, editedAt = System.currentTimeMillis()), me.uid)
             showToast("✏️ 상벌점 기록을 고쳤어요.")
         }
     }
@@ -846,8 +847,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun editFund(fund: FundEntity) {
         if (!allow(isStaffUp(), "학생회")) return
+        val me = currentUser ?: return
         viewModelScope.launch {
-            repository.editFund(fund)
+            repository.editFund(fund.copy(editedBy = me.displayName, editedAt = System.currentTimeMillis()), me.uid)
             showToast("✏️ 학급비 내역을 고쳤어요.")
         }
     }

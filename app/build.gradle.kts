@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.integratedmanager.pwkqla"
     minSdk = 24
     targetSdk = 36
-    versionCode = 300
-    versionName = "2.10.0"
+    versionCode = 310
+    versionName = "2.11.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

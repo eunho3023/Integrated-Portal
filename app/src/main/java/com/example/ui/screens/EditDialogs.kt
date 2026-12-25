@@ -14,9 +14,17 @@ import com.example.data.FundEntity
 import com.example.data.MeritLogEntity
 import com.example.ui.theme.*
 import com.example.viewmodel.MainViewModel
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+
+/** "✏️ 선생님 고침 · 12월 25일 21:10". 고친 적이 없으면 아무것도 보이지 않습니다. 웹의 editedLine(pages.js)과 같습니다. */
+@Composable
+internal fun EditedLine(by: String?, at: Long?) {
+    if (at != null) Text("✏️ ${by.orEmpty()} 고침 · ${SimpleDateFormat("M월 d일 HH:mm", Locale.KOREAN).format(Date(at))}", color = SpaceTextSoft, fontSize = 11.sp)
+}
 
 /** 누르면 달력이 열리는 날짜 칸 ("2026-12-25"). */
 @Composable
