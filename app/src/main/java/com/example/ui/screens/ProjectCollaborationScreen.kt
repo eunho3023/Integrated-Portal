@@ -53,8 +53,7 @@ fun ProjectCollaborationScreen(viewModel: MainViewModel) {
         val fromUsers = allUsersList.map { it.displayName }.filter { it.isNotBlank() }
         val fromRoster = rosterList.map { it.name }.filter { it.isNotBlank() }
         val current = listOfNotNull(currentUser?.displayName)
-        val defaultCandidates = listOf("김철수", "이영희", "박민수", "정수진", "강하늘")
-        (current + fromUsers + fromRoster + defaultCandidates).distinct().filter { it.isNotBlank() }
+        (current + fromUsers + fromRoster).distinct().filter { it.isNotBlank() }
     }
 
     // Auto select first project if none selected
@@ -1249,23 +1248,11 @@ fun NewProjectDialog(
     var dueDate by remember { mutableStateOf(java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(System.currentTimeMillis() + 14 * 86_400_000L))) }
 
     val userList = remember(registeredUsers, defaultUser) {
-        val base = if (registeredUsers.isNotEmpty()) registeredUsers else listOf("김철수", "이영희", "박민수", "정수진", "강하늘")
-        if (defaultUser.isNotEmpty() && !base.contains(defaultUser)) {
-            listOf(defaultUser) + base
-        } else {
-            base
-        }
+        (listOf(defaultUser) + registeredUsers).filter { it.isNotEmpty() }.distinct()
     }
 
-    var selectedMembers by remember {
-        mutableStateOf(
-            if (defaultUser.isNotEmpty()) {
-                listOf(defaultUser, "김철수", "이영희").intersect(userList.toSet()).toList().ifEmpty { listOf(defaultUser) }
-            } else {
-                userList.take(3)
-            }
-        )
-    }
+    // 처음에는 만드는 사람만 넣습니다.
+    var selectedMembers by remember { mutableStateOf(listOf(defaultUser).filter { it.isNotEmpty() }) }
 
     var membersInputText by remember {
         mutableStateOf(selectedMembers.joinToString(", "))
@@ -1443,9 +1430,10 @@ fun NewProjectDialog(
                 }
 
                 // Selection list for registered members
-                Text("👥 회원가입/등록 조원 선택 (클릭 시 추가/제외)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
+                // 학생에게는 회원과 명단이 보이지 않으므로, 고를 이름이 없으면 아래 칸에 직접 적습니다.
+                if (userList.size > 1) Text("👥 회원가입/등록 조원 선택 (클릭 시 추가/제외)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
 
-                Row(
+                if (userList.size > 1) Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
@@ -1483,7 +1471,7 @@ fun NewProjectDialog(
                         membersInputText = it
                         selectedMembers = it.split(",").map { name -> name.trim() }.filter { name -> name.isNotEmpty() }
                     },
-                    label = { Text("선택된 조원 목록 (직접 입력/수정 가능)") },
+                    label = { Text("조원 이름 (쉼표로 나눠 적기)") },
                     placeholder = { Text("예: 김철수, 이영희, 박민수") },
                     modifier = Modifier.fillMaxWidth()
                 )

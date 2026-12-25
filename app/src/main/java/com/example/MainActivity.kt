@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -84,6 +85,14 @@ fun AppScaffold() {
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showExitAppDialog by remember { mutableStateOf(false) }
     var showApkDownloadInfoDialog by remember { mutableStateOf(false) }
+
+    // 앱을 켜 둔 채 날이 바뀌어도 어제 날짜로 저장하지 않게 합니다.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) { viewModel.refreshToday(); kotlinx.coroutines.delay(5_000L) }
+        }
+    }
 
     AppUpdateDialog()
 
@@ -684,12 +693,32 @@ fun EditProfileModalDialog(
     var displayNameText by remember { mutableStateOf(currentUser.displayName) }
     var phoneNumberText by remember { mutableStateOf(currentUser.phoneNumber) }
     var errorText by remember { mutableStateOf<String?>(null) }
-    var inviteCodeText by remember { mutableStateOf(currentSchool?.inviteCode ?: "") }
+    var inviteCodeText by remember { mutableStateOf("") }
+    var confirmMove by remember { mutableStateOf(false) }
     var gradeText by remember { mutableStateOf(currentUser.grade) }
     var classNumText by remember { mutableStateOf(currentUser.classNum) }
     var numText by remember { mutableStateOf(currentUser.num) }
     // 학년과 반은 교사만 바꿉니다. 다른 학교로 옮길 때는 새 학년과 반을 적습니다.
-    val canEditClass = viewModel.isTeacher() || inviteCodeText.trim().let { it.isNotEmpty() && !it.equals(currentSchool?.inviteCode, ignoreCase = true) }
+    val moving = inviteCodeText.trim().let { it.isNotEmpty() && !it.equals(currentSchool?.inviteCode, ignoreCase = true) }
+    val canEditClass = viewModel.isTeacher() || moving
+    val save = {
+        viewModel.updateCurrentUserInfo(
+            newDisplayName = displayNameText,
+            newPhoneNumber = phoneNumberText,
+            inviteCode = inviteCodeText,
+            newGrade = if (canEditClass) gradeText else currentUser.grade,
+            newClassNum = if (canEditClass) classNumText else currentUser.classNum,
+            newNum = numText,
+            onResult = { errorText = it; if (it == null) onDismiss() }
+        )
+    }
+    if (confirmMove) AlertDialog(
+        onDismissRequest = { confirmMove = false },
+        title = { Text("다른 학교로 옮길까요?", color = SpaceText, fontWeight = FontWeight.Bold) },
+        text = { Text("지금 학교의 자료를 볼 수 없게 되고, 새 학교에서 역할은 학생이 돼요. 내가 만든 학교로 돌아갈 때만 교사가 돼요.", color = SpaceTextSoft, fontSize = 13.sp) },
+        confirmButton = { TextButton(onClick = { confirmMove = false; save() }) { Text("옮기기", color = NeonRed, fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = { confirmMove = false }) { Text("취소", color = SpaceTextSoft) } }
+    )
 
     Box(
         modifier = Modifier
@@ -840,8 +869,8 @@ fun EditProfileModalDialog(
                 OutlinedTextField(
                     value = inviteCodeText,
                     onValueChange = { inviteCodeText = it },
-                    label = { Text("소속 학교/학원 초대코드 (선택)", fontSize = 11.5.sp) },
-                    placeholder = { Text("초대코드 입력 시 해당 학교로 소속 전환", fontSize = 11.sp) },
+                    label = { Text("다른 학교 초대 코드 (선택)", fontSize = 11.5.sp) },
+                    placeholder = { Text("학교를 옮길 때만 적어 주세요", fontSize = 11.sp) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = TextFieldDefaults.colors(
@@ -868,17 +897,7 @@ fun EditProfileModalDialog(
                     }
 
                     Button(
-                        onClick = {
-                            viewModel.updateCurrentUserInfo(
-                                newDisplayName = displayNameText,
-                                newPhoneNumber = phoneNumberText,
-                                inviteCode = inviteCodeText,
-                                newGrade = if (canEditClass) gradeText else currentUser.grade,
-                                newClassNum = if (canEditClass) classNumText else currentUser.classNum,
-                                newNum = numText,
-                                onResult = { errorText = it; if (it == null) onDismiss() }
-                            )
-                        },
+                        onClick = { errorText = null; if (moving) confirmMove = true else save() },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = Color.Black),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f)

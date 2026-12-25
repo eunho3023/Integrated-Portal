@@ -43,7 +43,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Today's date string (YYYY-MM-DD)
-    val todayDateString: String = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+    var todayDateString by mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
+        private set
+
+    /** 앱을 켜 둔 채 날이 바뀌면 "오늘"도 넘깁니다. 보고 있던 급식이 오늘 것이었으면 함께 넘깁니다. */
+    fun refreshToday() {
+        val now = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        if (now == todayDateString) return
+        val mealWasToday = selectedMealDateYmd == todayDateString.replace("-", "")
+        todayDateString = now
+        if (mealWasToday) setMealDateAndFetch(specificYmd = now.replace("-", ""))
+    }
 
     // Active session states
     private val authRepository = AuthRepository()
@@ -430,6 +440,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }) {
         val code = inviteCode.trim().uppercase()
         if (code.isNotEmpty() && code != currentSchool?.inviteCode) {
+            authRepository.keepTeacher()
             authRepository.joinSchool(code, newDisplayName, newGrade, newClassNum, newNum)
         }
         authRepository.updateProfile(newDisplayName, newPhoneNumber, newGrade, newClassNum, newNum)
@@ -644,14 +655,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun bulkSetUniformStatus(grade: String, classNum: String, status: String, date: String = todayDateString) {
+    private fun nobody(noRoster: Boolean) = if (noRoster) "⚠️ 이 반의 명단이 없어요. 이름을 먼저 등록해 주세요." else "✅ 남은 학생이 없어요. 모두 점검했어요."
+
+    fun bulkSetUniformStatus(grade: String, classNum: String, status: String, date: String, onlyMissing: Boolean = false) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
             val roster = getRosterForClass(grade, classNum)
             val list = mutableListOf<UniformCheckEntity>()
             val baseTime = System.currentTimeMillis()
-            roster.filter { it.name.isNotBlank() }.forEach { student ->
+            // onlyMissing 이면 이미 점검한 학생은 그대로 둡니다.
+            val named = roster.filter { it.name.isNotBlank() }
+            named.filter { s -> !onlyMissing || uniformChecks.value.none { it.grade == grade && it.classNum == classNum && it.num == s.num.toString() && it.date == date } }.forEach { student ->
                 list.add(
                     UniformCheckEntity(
                         uniformChecks.value.find { it.grade == grade && it.classNum == classNum && it.num == student.num.toString() && it.date == date }?.id ?: (baseTime + student.num),
@@ -665,6 +680,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
+            if (list.isEmpty()) { showToast(nobody(named.isEmpty())); return@launch }
             repository.insertUniformChecks(list)
             showToast("✅ 일괄 $status 상태로 점검 완료!")
         }
@@ -702,14 +718,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun bulkSetAttendanceStatus(grade: String, classNum: String, status: String, date: String = todayDateString) {
+    fun bulkSetAttendanceStatus(grade: String, classNum: String, status: String, date: String, onlyMissing: Boolean = false) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
             val roster = getRosterForClass(grade, classNum)
             val list = mutableListOf<AttendanceEntity>()
             val baseTime = System.currentTimeMillis()
-            roster.filter { it.name.isNotBlank() }.forEach { student ->
+            // onlyMissing 이면 이미 점검한 학생은 그대로 둡니다.
+            val named = roster.filter { it.name.isNotBlank() }
+            named.filter { s -> !onlyMissing || attendances.value.none { it.grade == grade && it.classNum == classNum && it.num == s.num.toString() && it.date == date } }.forEach { student ->
                 list.add(
                     AttendanceEntity(
                         attendances.value.find { it.grade == grade && it.classNum == classNum && it.num == student.num.toString() && it.date == date }?.id ?: (baseTime + student.num),
@@ -723,6 +741,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
+            if (list.isEmpty()) { showToast(nobody(named.isEmpty())); return@launch }
             repository.insertAttendances(list)
             showToast("✅ 일괄 $status(으)로 출결 등록!")
         }

@@ -842,14 +842,15 @@ fun LostTab(viewModel: MainViewModel) {
 
     var lName by remember { mutableStateOf("") }
     var lLoc by remember { mutableStateOf("") }
-    var lDate by remember { mutableStateOf(viewModel.todayDateString) }
+    var pickedLostDate by remember { mutableStateOf<String?>(null) } // 고르지 않았으면 오늘
+    val lDate = pickedLostDate ?: viewModel.todayDateString
 
     val calendar = java.util.Calendar.getInstance()
     val datePickerDialog = remember(context) {
         android.app.DatePickerDialog(
             context,
             { _, selectedYear, selectedMonth, selectedDayOfMonth ->
-                lDate = String.format("%04d-%02d-%02d", selectedYear, selectedMonth + 1, selectedDayOfMonth)
+                pickedLostDate = String.format("%04d-%02d-%02d", selectedYear, selectedMonth + 1, selectedDayOfMonth)
             },
             calendar.get(java.util.Calendar.YEAR),
             calendar.get(java.util.Calendar.MONTH),
