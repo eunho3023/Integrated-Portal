@@ -9,10 +9,11 @@
 
 ```
 npx firebase-tools login
-npx firebase-tools deploy --only database,hosting --project integrated-portal-ea306
+npx firebase-tools deploy --only database --project integrated-portal-ea306
+npx wrangler pages deploy web --project-name school-note --branch main
 ```
 
-주소는 `https://integrated-portal-ea306.web.app` 입니다.
+주소는 `https://school-note.pages.dev` 한 곳입니다. `firebase deploy --only hosting` 을 실행하면 내린 web.app 주소가 다시 열리니 쓰지 마세요. `firebase.json` 의 hosting 설정은 내 컴퓨터에서 시험할 때만 씁니다.
 
 3. 교사가 먼저 가입해 학교를 만들고, 홈에 나오는 초대 코드를 학생에게 알려 줍니다. 역할은 구성원 메뉴에서 바꿉니다. 코드가 퍼졌으면 홈에서 새 코드를 만드세요. 옛 코드로는 더 이상 가입할 수 없습니다.
 
