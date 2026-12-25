@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.integratedmanager.pwkqla"
     minSdk = 24
     targetSdk = 36
-    versionCode = 260
-    versionName = "2.6.0"
+    versionCode = 270
+    versionName = "2.7.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -101,6 +101,7 @@ dependencies {
   // implementation(libs.coil.compose)
   // implementation(libs.firebase.ai)
   implementation(libs.firebase.database)
+  implementation(libs.firebase.messaging)
 
   // Firebase Auth with Google Sign-In requires all of the following to be uncommented together.
   // If you are using Firebase Auth with other providers (e.g. Email/Password), you may only need

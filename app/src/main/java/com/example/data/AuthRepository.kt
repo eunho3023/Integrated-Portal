@@ -135,7 +135,7 @@ class AuthRepository {
 
     /** 회원 정보와 "내 기록" 권한을 함께 지웁니다. */
     private suspend fun erase(schoolId: String, uid: String) {
-        root.updateChildren(if (schoolId.isEmpty()) mapOf("users/$uid" to null) else mapOf("users/$uid" to null, "record_access/$schoolId/$uid" to null)).awaitTask()
+        root.updateChildren(if (schoolId.isEmpty()) mapOf("users/$uid" to null) else mapOf("users/$uid" to null, "record_access/$schoolId/$uid" to null, "push_log/$schoolId/$uid" to null)).awaitTask()
     }
 
     /** 되돌릴 수 없으므로 비밀번호를 다시 확인한 뒤에만 지웁니다. */

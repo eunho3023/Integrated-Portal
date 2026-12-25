@@ -13,6 +13,8 @@ npx firebase-tools deploy --only database --project integrated-portal-ea306
 npx wrangler pages deploy web --project-name school-note --branch main
 ```
 
+`functions` 폴더도 함께 올라가야 하므로 저장소 맨 위 폴더에서 실행합니다.
+
 주소는 `https://school-note.pages.dev` 한 곳입니다. `firebase deploy --only hosting` 을 실행하면 내린 web.app 주소가 다시 열리니 쓰지 마세요. `firebase.json` 의 hosting 설정은 내 컴퓨터에서 시험할 때만 씁니다.
 
 3. 교사가 먼저 가입해 학교를 만들고, 홈에 나오는 초대 코드를 학생에게 알려 줍니다. 역할은 구성원 메뉴에서 바꿉니다. 코드가 퍼졌으면 홈에서 새 코드를 만드세요. 옛 코드로는 더 이상 가입할 수 없습니다.
@@ -46,6 +48,18 @@ adb reverse tcp:9000 tcp:9000
 ```
 
 두 번째 줄이 없으면 앱이 재접속할 때 오프라인으로 남습니다. 에뮬레이터가 재접속 주소로 `127.0.0.1` 을 알려 주기 때문입니다.
+
+## 휴대폰 알림
+
+새 공지나 일정을 올리면 웹과 앱이 `/api/notify`(`functions/api/notify.js`, Cloudflare Pages Functions)를 부르고, 이 서버가 Firebase Cloud Messaging 으로 앱에 알림을 보냅니다.
+
+- 부른 사람의 로그인 토큰으로 글과 역할을 확인하고, 글 하나에 한 번만 보냅니다(`push_log`).
+- 앱은 학교 묶음과 자기 반 묶음의 알림을 받습니다. 묶음 이름은 비밀이 아니므로 알림에 제목, 내용, 이름을 넣지 마세요.
+- 비밀 값 `FCM_KEY` 는 Cloudflare 에만 등록합니다. 저장소, 앱, 웹에는 넣지 마세요. 값은 알림 보내기 권한(Firebase Cloud Messaging API 관리자)만 준 서비스 계정의 JSON 키입니다.
+
+```
+npx wrangler pages secret put FCM_KEY --project-name school-note
+```
 
 ## 내 컴퓨터에서 테스트
 
