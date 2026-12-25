@@ -82,6 +82,11 @@ export function schoolPage() {
     card('🏫 새 학교 만들기', empty('교사용이에요. 만든 사람이 이 학교의 교사가 되고, 초대 코드를 나눠 줄 수 있어요.'), search, results),
     btn('로그아웃', () => signOut(auth)));
 }
+// 옛 코드를 함께 지워, 퍼진 코드로는 더 이상 가입할 수 없게 합니다.
+export async function newInviteCode() {
+  const { schoolId, inviteCode: old } = state.school, code = code8();
+  await update(at('/'), { [`schools/${schoolId}/inviteCode`]: code, [`invite_codes/${code}`]: { inviteCode: code, schoolId }, ...(old ? { [`invite_codes/${old}`]: null } : {}) });
+}
 export const logout = () => run(() => signOut(auth), '로그아웃했어요.');
 
 
@@ -89,10 +94,15 @@ const OLD_ID = '@ip-users.example.com';
 export function editProfile() {
   const p = state.profile, mail = state.user.email || '';
   const number = (label, name, max) => field(label, name, { type: 'number', min: 1, max, value: p[name] || 1 });
+  // 학년과 반은 교사만 바꿉니다. 다른 학교로 옮길 때는 새 학년과 반을 적습니다.
+  const room = [number('학년', 'grade', 6), number('반', 'classNum', 30)], moving = (code) => !!code && code.toUpperCase() !== state.school.inviteCode;
+  const lock = (code = '') => room.forEach((x) => { const box = x.querySelector('input'); box.disabled = p.role !== 'teacher' && !moving(code); if (box.disabled) box.value = box.defaultValue; });
+  lock();
   formBox('✏️ 회원 정보 수정', [field('이름', 'displayName', { maxlength: 30, value: p.displayName, wide: true, autocomplete: 'name' }), field('전화번호 (선택)', 'phoneNumber', { type: 'tel', maxlength: 20, required: false, value: p.phoneNumber, wide: true, autocomplete: 'tel' }),
-    number('학년', 'grade', 6), number('반', 'classNum', 30), number('번호', 'num', 60),
-    field('다른 학교 초대 코드 (선택)', 'code', { maxlength: 8, required: false, wide: true, autocapitalize: 'characters' }), h('p', { cls: 'muted wide' }, '초대 코드를 적으면 그 학교로 옮기고, 역할은 학생이 돼요.')], '저장하기', async (d) => {
-    if (d.code && d.code.toUpperCase() !== state.school.inviteCode) await join(d);
+    room, number('번호', 'num', 60), p.role !== 'teacher' && h('p', { cls: 'muted wide' }, '학년과 반은 선생님이 바꿔 줄 수 있어요.'),
+    field('다른 학교 초대 코드 (선택)', 'code', { maxlength: 8, required: false, wide: true, autocapitalize: 'characters', oninput: (e) => lock(e.target.value.trim()) }), h('p', { cls: 'muted wide' }, '초대 코드를 적으면 그 학교로 옮기고, 역할은 학생이 돼요.')], '저장하기', async (d) => {
+    d.grade ??= p.grade || 1; d.classNum ??= p.classNum || 1; // 잠긴 칸은 값이 오지 않습니다.
+    if (moving(d.code)) await join(d);
     await update(at(`users/${state.user.uid}`), { displayName: d.displayName, phoneNumber: d.phoneNumber, grade: clean(d.grade), classNum: clean(d.classNum), num: clean(d.num) });
   }, { done: '회원 정보를 고쳤어요.', extra: mail && !mail.endsWith(OLD_ID) && btn('🔑 비밀번호 변경 메일 받기', () => sendPasswordResetEmail(auth, mail), { cls: 'small', done: '비밀번호를 바꾸는 메일을 보냈어요.' }) });
 }

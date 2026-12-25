@@ -68,8 +68,10 @@ fun UniformCheckTab(viewModel: MainViewModel) {
     val roster by viewModel.rosterNames.collectAsState()
     val context = LocalContext.current
 
-    var selectedGradeLocal by remember { mutableStateOf(viewModel.myGrade() + "학년") }
-    var selectedClassLocal by remember { mutableStateOf(viewModel.myClass() + "반") }
+    // 반장은 자기 반만 점검합니다. 서버도 같은 기준으로 막습니다.
+    val anyClass = viewModel.isStaffUp()
+    var selectedGradeLocal by remember(anyClass, viewModel.myClassKey()) { mutableStateOf(viewModel.myGrade() + "학년") }
+    var selectedClassLocal by remember(anyClass, viewModel.myClassKey()) { mutableStateOf(viewModel.myClass() + "반") }
 
     var bulkNamesText by remember { mutableStateOf("") }
     var showBulkNamesDialog by remember { mutableStateOf(false) }
@@ -108,7 +110,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                 ) {
                     Box(modifier = Modifier.weight(1f)) {
                         var expanded by remember { mutableStateOf(false) }
-                        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { expanded = true }, enabled = anyClass, modifier = Modifier.fillMaxWidth()) {
                             Text(selectedGradeLocal, color = SpaceText)
                         }
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -120,7 +122,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
 
                     Box(modifier = Modifier.weight(1f)) {
                         var expanded by remember { mutableStateOf(false) }
-                        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { expanded = true }, enabled = anyClass, modifier = Modifier.fillMaxWidth()) {
                             Text(selectedClassLocal, color = SpaceText)
                         }
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -177,7 +179,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
                     }
 
                     Button(
-                        onClick = askBeforeClear("이 반뿐 아니라 모든 반, 모든 날짜의 교복 점검 기록을 지워요.") { viewModel.clearUniformData() },
+                        onClick = askBeforeClear("${if (anyClass) "이 반뿐 아니라 모든 반" else "우리 반"}, 모든 날짜의 교복 점검 기록을 지워요.") { viewModel.clearUniformData() },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(34.dp),
@@ -326,7 +328,7 @@ fun UniformCheckTab(viewModel: MainViewModel) {
             // Cross-class general log
             val crossClassChecks = checks.filter { it.date == checkDate && it.status == "미착용" }
             if (crossClassChecks.isNotEmpty()) {
-                Text("📊 $checkDate 전체 미착용자 목록", color = NeonRed, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("📊 $checkDate ${if (anyClass) "전체" else "우리 반"} 미착용자 목록", color = NeonRed, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -412,8 +414,10 @@ fun UniformCheckTab(viewModel: MainViewModel) {
 fun AttendanceCheckTab(viewModel: MainViewModel) {
     val roster by viewModel.rosterNames.collectAsState()
     val attendances by viewModel.attendances.collectAsState()
-    var selectedGradeLocal by remember { mutableStateOf(viewModel.myGrade() + "학년") }
-    var selectedClassLocal by remember { mutableStateOf(viewModel.myClass() + "반") }
+    // 반장은 자기 반만 점검합니다. 서버도 같은 기준으로 막습니다.
+    val anyClass = viewModel.isStaffUp()
+    var selectedGradeLocal by remember(anyClass, viewModel.myClassKey()) { mutableStateOf(viewModel.myGrade() + "학년") }
+    var selectedClassLocal by remember(anyClass, viewModel.myClassKey()) { mutableStateOf(viewModel.myClass() + "반") }
 
     var checkDate by remember { mutableStateOf(viewModel.todayDateString) }
 
@@ -448,7 +452,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                 ) {
                     Box(modifier = Modifier.weight(1f)) {
                         var expanded by remember { mutableStateOf(false) }
-                        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { expanded = true }, enabled = anyClass, modifier = Modifier.fillMaxWidth()) {
                             Text(selectedGradeLocal, color = SpaceText)
                         }
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -460,7 +464,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
 
                     Box(modifier = Modifier.weight(1f)) {
                         var expanded by remember { mutableStateOf(false) }
-                        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { expanded = true }, enabled = anyClass, modifier = Modifier.fillMaxWidth()) {
                             Text(selectedClassLocal, color = SpaceText)
                         }
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -485,7 +489,7 @@ fun AttendanceCheckTab(viewModel: MainViewModel) {
                     }
 
                     Button(
-                        onClick = askBeforeClear("이 반뿐 아니라 모든 반, 모든 날짜의 출결 기록을 지워요.") { viewModel.clearAttendData() },
+                        onClick = askBeforeClear("${if (anyClass) "이 반뿐 아니라 모든 반" else "우리 반"}, 모든 날짜의 출결 기록을 지워요.") { viewModel.clearAttendData() },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(34.dp),

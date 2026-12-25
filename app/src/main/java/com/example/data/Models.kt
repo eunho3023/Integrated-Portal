@@ -59,7 +59,10 @@ data class RosterNameEntity(
     val classNum: String,
     val num: Int,
     val name: String
-)
+) {
+    /** 반장이 자기 반만 찾아 읽을 때 쓰는 값. 서버에 함께 저장됩니다. */
+    val classKey: String get() = "$grade-$classNum"
+}
 
 @Entity(tableName = "uniform_checks")
 data class UniformCheckEntity(
@@ -71,7 +74,10 @@ data class UniformCheckEntity(
     val name: String,
     val status: String, // 착용, 미착용
     val date: String
-)
+) {
+    /** 반장이 자기 반만 찾아 읽을 때 쓰는 값. 서버에 함께 저장됩니다. */
+    val classKey: String get() = "$grade-$classNum"
+}
 
 @Entity(tableName = "attendances")
 data class AttendanceEntity(
@@ -83,7 +89,10 @@ data class AttendanceEntity(
     val name: String,
     val status: String, // 출석, 지각, 결석
     val date: String
-)
+) {
+    /** 반장이 자기 반만 찾아 읽을 때 쓰는 값. 서버에 함께 저장됩니다. */
+    val classKey: String get() = "$grade-$classNum"
+}
 
 @Entity(tableName = "merit_logs")
 data class MeritLogEntity(

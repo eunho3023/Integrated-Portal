@@ -9,7 +9,7 @@
       ".read": "auth != null && query.orderByChild === 'schoolId' && query.equalTo === root.child('users/'+auth.uid).child('schoolId').val() && root.child('users/'+auth.uid).child('role').val() === 'teacher'",
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && ((auth.uid === $uid && (!newData.exists() || (data.exists() && newData.child('schoolId').val() === data.child('schoolId').val() && newData.child('role').val() === data.child('role').val()) || (newData.child('role').val() === 'student' && newData.child('joinCode').isString() && root.child('invite_codes').child(newData.child('joinCode').val()).child('schoolId').val() === newData.child('schoolId').val()) || (newData.child('role').val() === 'teacher' && root.child('schools').child(newData.child('schoolId').val()).child('ownerUid').val() === auth.uid))) || (auth.uid !== $uid && data.exists() && root.child('users/'+auth.uid).child('role').val() === 'teacher' && data.child('schoolId').val() === root.child('users/'+auth.uid).child('schoolId').val() && (!newData.exists() || newData.child('schoolId').val() === data.child('schoolId').val())))",
+        ".write": "auth != null && ((auth.uid === $uid && (!newData.exists() || (data.exists() && newData.child('schoolId').val() === data.child('schoolId').val() && newData.child('role').val() === data.child('role').val() && (data.child('role').val() === 'teacher' || !data.child('grade').exists() || (newData.child('grade').val() === data.child('grade').val() && newData.child('classNum').val() === data.child('classNum').val()))) || (newData.child('role').val() === 'student' && newData.child('joinCode').isString() && root.child('schools').child(newData.child('schoolId').val()).child('inviteCode').val() === newData.child('joinCode').val() && (!data.exists() || data.child('schoolId').val() !== newData.child('schoolId').val() || (data.child('role').val() === 'teacher' || !data.child('grade').exists() || (newData.child('grade').val() === data.child('grade').val() && newData.child('classNum').val() === data.child('classNum').val())))) || (newData.child('role').val() === 'teacher' && root.child('schools').child(newData.child('schoolId').val()).child('ownerUid').val() === auth.uid))) || (auth.uid !== $uid && data.exists() && root.child('users/'+auth.uid).child('role').val() === 'teacher' && data.child('schoolId').val() === root.child('users/'+auth.uid).child('schoolId').val() && (!newData.exists() || newData.child('schoolId').val() === data.child('schoolId').val())))",
         ".validate": "newData.hasChildren(['uid','displayName','role','schoolId']) && newData.child('uid').val() === $uid",
         "displayName": {
           ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 30"
@@ -35,7 +35,7 @@
     "invite_codes": {
       "$code": {
         ".read": "auth != null",
-        ".write": "auth != null && !data.exists() && root.child('schools').child(newData.child('schoolId').val()).child('ownerUid').val() === auth.uid",
+        ".write": "auth != null && ((!data.exists() && (root.child('schools').child(newData.child('schoolId').val()).child('ownerUid').val() === auth.uid || (root.child('users/'+auth.uid).child('role').val() === 'teacher' && root.child('users/'+auth.uid).child('schoolId').val() === newData.child('schoolId').val()))) || (data.exists() && !newData.exists() && root.child('users/'+auth.uid).child('role').val() === 'teacher' && root.child('users/'+auth.uid).child('schoolId').val() === data.child('schoolId').val()))",
         ".validate": "$code.matches(/^[A-Z0-9]{8}$/) && newData.child('inviteCode').val() === $code && newData.child('schoolId').isString()"
       }
     },
@@ -59,37 +59,56 @@
     },
     "roster_names": {
       "$schoolId": {
-        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff' || root.child('users/'+auth.uid).child('role').val() === 'leader')",
+        ".indexOn": [
+          "classKey"
+        ],
+        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff') || ((root.child('users/'+auth.uid).child('role').val() === 'leader') && query.orderByChild === 'classKey' && query.equalTo === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반'))",
         "$id": {
-          ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff' || root.child('users/'+auth.uid).child('role').val() === 'leader')",
-          ".validate": "newData.child('schoolId').val() === $schoolId"
+          ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff') || ((root.child('users/'+auth.uid).child('role').val() === 'leader') && (!data.exists() || data.child('grade').val() + '-' + data.child('classNum').val() === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반') && (!newData.exists() || newData.child('grade').val() + '-' + newData.child('classNum').val() === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반')))",
+          ".validate": "newData.child('schoolId').val() === $schoolId && newData.child('classKey').val() === newData.child('grade').val() + '-' + newData.child('classNum').val()"
         }
       }
     },
     "roster_backups": {
       "$schoolId": {
-        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff' || root.child('users/'+auth.uid).child('role').val() === 'leader')",
+        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff')",
         "$id": {
-          ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff' || root.child('users/'+auth.uid).child('role').val() === 'leader')",
+          ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff') || ((root.child('users/'+auth.uid).child('role').val() === 'leader') && $id === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반'))",
+          ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff') || ((root.child('users/'+auth.uid).child('role').val() === 'leader') && $id === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반'))",
           ".validate": "newData.child('schoolId').val() === $schoolId && newData.child('names').isString() && newData.child('names').val().length <= 5000 && newData.child('savedAt').isNumber()"
+        }
+      }
+    },
+    "seats": {
+      "$schoolId": {
+        "$id": {
+          ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff') || $id === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반')",
+          ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff') || ((root.child('users/'+auth.uid).child('role').val() === 'leader') && $id === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반'))",
+          ".validate": "$id.matches(/^[1-6]학년-[0-9]+반$/) && newData.child('schoolId').val() === $schoolId && newData.child('names').isString() && newData.child('names').val().length <= 5000 && newData.child('cols').isNumber() && newData.child('cols').val() >= 1 && newData.child('cols').val() <= 10 && newData.child('savedAt').isNumber()"
         }
       }
     },
     "uniform_checks": {
       "$schoolId": {
-        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff' || root.child('users/'+auth.uid).child('role').val() === 'leader')",
+        ".indexOn": [
+          "classKey"
+        ],
+        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff') || ((root.child('users/'+auth.uid).child('role').val() === 'leader') && query.orderByChild === 'classKey' && query.equalTo === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반'))",
         "$id": {
-          ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff' || root.child('users/'+auth.uid).child('role').val() === 'leader')",
-          ".validate": "newData.child('schoolId').val() === $schoolId"
+          ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff') || ((root.child('users/'+auth.uid).child('role').val() === 'leader') && (!data.exists() || data.child('grade').val() + '-' + data.child('classNum').val() === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반') && (!newData.exists() || newData.child('grade').val() + '-' + newData.child('classNum').val() === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반')))",
+          ".validate": "newData.child('schoolId').val() === $schoolId && newData.child('classKey').val() === newData.child('grade').val() + '-' + newData.child('classNum').val()"
         }
       }
     },
     "attendances": {
       "$schoolId": {
-        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff' || root.child('users/'+auth.uid).child('role').val() === 'leader')",
+        ".indexOn": [
+          "classKey"
+        ],
+        ".read": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff') || ((root.child('users/'+auth.uid).child('role').val() === 'leader') && query.orderByChild === 'classKey' && query.equalTo === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반'))",
         "$id": {
-          ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && (root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff' || root.child('users/'+auth.uid).child('role').val() === 'leader')",
-          ".validate": "newData.child('schoolId').val() === $schoolId"
+          ".write": "auth != null && root.child('users/'+auth.uid).child('schoolId').val() === $schoolId && ((root.child('users/'+auth.uid).child('role').val() === 'teacher' || root.child('users/'+auth.uid).child('role').val() === 'staff') || ((root.child('users/'+auth.uid).child('role').val() === 'leader') && (!data.exists() || data.child('grade').val() + '-' + data.child('classNum').val() === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반') && (!newData.exists() || newData.child('grade').val() + '-' + newData.child('classNum').val() === root.child('users/'+auth.uid).child('grade').val() + '학년-' + root.child('users/'+auth.uid).child('classNum').val() + '반')))",
+          ".validate": "newData.child('schoolId').val() === $schoolId && newData.child('classKey').val() === newData.child('grade').val() + '-' + newData.child('classNum').val()"
         }
       }
     },

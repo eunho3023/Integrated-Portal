@@ -91,7 +91,7 @@ fun AiLearningScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "🤖 AI 오답노트 & 취약점 분석",
+                                    text = "📒 오답노트",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = SpaceText,
@@ -391,9 +391,7 @@ fun AiLearningScreen(
                         }
                     }
 
-                    if (item.aiAnalysis.isEmpty()) {
-                        Text(NO_AI, color = SpaceTextSoft, fontSize = 12.sp)
-                    } else {
+                    if (item.aiAnalysis.isNotEmpty()) {
                         Text("💡 AI 취약점 진단", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NeonCyan)
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -430,8 +428,6 @@ fun AiLearningScreen(
         )
     }
 }
-
-const val NO_AI = "🤖 AI는 아직 연결되지 않았어요. 연결되면 여기서 바로 쓸 수 있어요."
 
 @Composable
 fun WrongAnswerCard(
@@ -555,12 +551,7 @@ fun WrongAnswerCard(
                         Text("상세 분석서 보기", fontSize = 11.sp, color = NeonCyan)
                     }
                 } else {
-                    Row(
-                        modifier = Modifier.weight(1f).padding(end = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("🤖 AI 연결 전", fontSize = 12.sp, color = SpaceTextSoft, maxLines = 1)
-                    }
+                    Spacer(modifier = Modifier.weight(1f))
                     Button(
                         onClick = onDetailClick,
                         colors = ButtonDefaults.buttonColors(containerColor = PanelGlass),
