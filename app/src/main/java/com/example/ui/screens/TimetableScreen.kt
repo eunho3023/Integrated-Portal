@@ -87,7 +87,15 @@ fun TimetableScreen(viewModel: MainViewModel) {
                         )
                     }
 
-                    if (viewModel.isLeaderUp()) Button(
+                    if (viewModel.isLeaderUp() && viewModel.isNeisSchool) Button(
+                        onClick = { viewModel.fetchSchoolWeek() },
+                        enabled = !viewModel.isWeekLoading,
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonCyan.copy(alpha = 0.15f), contentColor = NeonCyan),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(if (viewModel.isWeekLoading) "가져오는 중…" else "🏫 학교 시간표", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    } else if (viewModel.isLeaderUp()) Button(
                         onClick = askBeforeClear("${grade}학년 ${classNum}반에 지금 적힌 과목이 예시 시간표로 바뀌어요.", "표준 시간표를 넣을까요?", "넣기") { viewModel.seedDefaultTimetableForClass() },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonCyan.copy(alpha = 0.15f), contentColor = NeonCyan),
                         shape = RoundedCornerShape(8.dp),
@@ -247,6 +255,19 @@ fun TimetableScreen(viewModel: MainViewModel) {
                     }
                 }
             }
+        }
+    }
+
+    viewModel.schoolWeek?.let { (w, changes) ->
+        Panel("🏫 ${w.grade}학년 ${w.classNum}반 학교 시간표", NeonCyan, viewModel::closeSchoolWeek) {
+            Text("${w.from} ~ ${w.to}에 가장 자주 한 수업이에요.", color = SpaceTextSoft, fontSize = 12.sp)
+            days.forEach { day ->
+                val line = w.week[day].orEmpty().mapIndexedNotNull { i, s -> if (s.isEmpty()) null else "${i + 1}.$s".toList().joinToString("\u2060") /* 과목 이름이 줄 끝에서 나뉘지 않게 붙입니다. */ }.joinToString("  ").ifEmpty { "없음" }
+                Text("$day  $line", color = SpaceText, fontSize = 13.sp, lineHeight = 19.sp)
+            }
+            Text("${changes.size}칸이 바뀌어요. 바뀌는 칸의 선생님과 교실은 지워져요. 선택과목처럼 나이스에 과목이 하나로 정해지지 않은 칸은 그대로 둬요.", color = SpaceTextSoft, fontSize = 12.sp, lineHeight = 17.sp)
+            MainButton("넣기", true) { viewModel.importSchoolWeek() }
+            TextButton(onClick = viewModel::closeSchoolWeek, modifier = Modifier.fillMaxWidth()) { Text("취소", color = SpaceTextSoft) }
         }
     }
 

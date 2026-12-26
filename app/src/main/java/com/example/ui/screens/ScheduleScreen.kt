@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.Schedule
+import com.example.data.TermPlan
 import com.example.ui.theme.*
 import com.example.viewmodel.MainViewModel
 import java.text.SimpleDateFormat
@@ -31,8 +32,21 @@ private fun daysLeft(date: String): Long = ((parse(date)?.time ?: 0L) - (parse(t
 
 private fun Schedule.whenText(): String {
     val left = daysLeft(date)
-    val day = parse(date)?.let { SimpleDateFormat("E", Locale.KOREAN).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(it) } ?: "?"
-    return "${if (left < 0) "지남" else if (left == 0L) "D-DAY" else "D-$left"} · $date ($day)"
+    return "${if (left < 0) "지남" else if (left == 0L) "D-DAY" else "D-$left"} · ${dayText(date)}"
+}
+private fun dayText(date: String): String =
+    "$date (${parse(date)?.let { SimpleDateFormat("E", Locale.KOREAN).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(it) } ?: "?"})"
+
+/** 나이스의 학사일정에서 그 학년에 있고 아직 끝나지 않은 것 */
+private fun List<TermPlan>?.of(grade: String) = orEmpty().filter { grade.toIntOrNull() in it.grades && daysLeft(it.end) >= 0 }
+
+/** 학사일정은 보기만 합니다. 웹의 termRow 와 같습니다. */
+@Composable
+private fun TermRow(p: TermPlan) {
+    val left = daysLeft(p.date)
+    Text("[학사일정]${if (p.rest) " 쉬는 날" else ""}", color = if (p.rest) NeonRed else NeonGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    Text(p.title, color = SpaceText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    Text("${if (left < 0) "진행 중" else if (left == 0L) "D-DAY" else "D-$left"} · ${dayText(p.date)}${if (p.end == p.date) "" else " ~ ${dayText(p.end)}"}", color = SpaceTextSoft, fontSize = 11.sp)
 }
 
 /** 학년과 반을 고릅니다. 자기 반만 다루는 사람에게는 눌리지 않습니다. */
@@ -62,14 +76,20 @@ private fun ScheduleRow(s: Schedule) {
 @Composable
 fun HomeScheduleCard(viewModel: MainViewModel) {
     val coming = viewModel.mySchedules.collectAsState().value.orEmpty().filter { daysLeft(it.date) >= 0 }
-    if (coming.isEmpty()) return
+    // 숙제와 시험이 밀리지 않게, 학사일정은 가장 가까운 하나만 아래에 보여 줍니다.
+    val term = viewModel.termPlans.collectAsState().value.of(viewModel.scheduleHomeGrade())
+    if (coming.isEmpty() && term.isEmpty()) return
     GlassmorphicCard(accentColor = NeonMagenta) {
         Text("🗓️ 다가오는 일정", color = NeonMagenta, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         coming.take(3).forEachIndexed { i, s ->
             if (i > 0) HorizontalDivider(color = NeonMagenta.copy(alpha = 0.2f))
             Column(Modifier.fillMaxWidth().clickable { viewModel.selectTab("schedule-tab") }.padding(vertical = 8.dp)) { ScheduleRow(s) }
         }
-        if (coming.size > 3) TextButton(onClick = { viewModel.selectTab("schedule-tab") }) { Text("모두 보기 (${coming.size}개)", color = NeonCyan) }
+        term.firstOrNull()?.let { p ->
+            if (coming.isNotEmpty()) HorizontalDivider(color = NeonMagenta.copy(alpha = 0.2f))
+            Column(Modifier.fillMaxWidth().clickable { viewModel.selectTab("schedule-tab") }.padding(vertical = 8.dp)) { TermRow(p) }
+        }
+        if (coming.size > 3 || term.size > 1) TextButton(onClick = { viewModel.selectTab("schedule-tab") }) { Text("모두 보기 (${coming.size + term.size}개)", color = NeonCyan) }
     }
 }
 
@@ -89,8 +109,15 @@ fun ScheduleTab(viewModel: MainViewModel) {
         if (viewModel.isLeaderUp()) MainButton("🗓️ 일정 쓰기", true, NeonMagenta) { writing = true }
 
         val (coming, past) = all.orEmpty().partition { daysLeft(it.date) >= 0 }
-        if (coming.isEmpty()) Text(if (all == null) "불러오는 중…" else "다가오는 일정이 없어요.", color = SpaceTextSoft, fontSize = 13.sp)
-        coming.forEach { s -> key(s.key, s.id) { ScheduleCard(viewModel, s) { editing = s } } }
+        val plans = viewModel.termPlans.collectAsState().value
+        val term = plans.of(grade)
+        if (all == null || (coming.isEmpty() && term.isEmpty())) Text(if (all == null) "불러오는 중…" else "다가오는 일정이 없어요.", color = SpaceTextSoft, fontSize = 13.sp)
+        // 이미 시작한 학사일정은 오늘 자리에 둡니다.
+        (coming.map { it.date to it } + term.map { maxOf(it.date, today()) to it }).sortedBy { it.first }.forEach { (_, x) ->
+            if (x is Schedule) key(x.key, x.id) { ScheduleCard(viewModel, x) { editing = x } }
+            else if (x is TermPlan) key(x) { GlassmorphicCard(accentColor = if (x.rest) NeonRed else NeonGreen) { TermRow(x) } }
+        }
+        if (plans == null) Text("학사일정을 불러오지 못했어요. 잠시 뒤 다시 불러올게요.", color = SpaceTextSoft, fontSize = 12.sp)
         if (past.isNotEmpty()) TextButton(onClick = { showPast = !showPast }) { Text(if (showPast) "지난 일정 닫기" else "지난 일정 ${past.size}개 보기", color = NeonCyan) }
         if (showPast) past.asReversed().forEach { s -> key(s.key, s.id) { ScheduleCard(viewModel, s) { editing = s } } }
     }

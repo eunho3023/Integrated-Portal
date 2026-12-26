@@ -58,7 +58,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Active session states
     private val authRepository = AuthRepository()
-    private var schoolInfo: SchoolInfo? = null
+    private var schoolInfo by mutableStateOf<SchoolInfo?>(null)
 
     /** 로그인은 했지만 아직 소속 학교를 정하지 않은 상태 */
     var needsSchool by mutableStateOf(false)
@@ -215,6 +215,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val roleChanged = profile?.role != currentUser?.role
                 // 앞사람 자료를 다 지운 뒤에 화면을 엽니다.
                 if (firestoreSyncManager.openFor(profile?.schoolId.orEmpty(), profile?.uid.orEmpty())) cacheRound.value++
+                if (profile?.uid != currentUser?.uid || profile?.schoolId != currentUser?.schoolId) schoolWeek = null
                 currentUser = profile
                 needsSchool = signedIn && profile == null
                 // 자동 로그인을 끈 사람도 알림은 계속 받도록, 로그인하지 않은 상태에서는 그대로 둡니다.
@@ -1099,6 +1100,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // SCHEDULES
     // -------------------------------------------------------------
     fun scheduleClass(): Pair<String, String> = schedulePick?.takeIf { isStaffUp() } ?: (myGrade() to myClass())
+    fun scheduleHomeGrade(): String = myGrade()
     fun pickScheduleClass(grade: String, classNum: String) { schedulePick = grade to classNum }
     fun scheduleKey() = scheduleClass().let { (g, c) -> "${g}학년-${c}반" }
 
@@ -1112,6 +1114,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val schedules: StateFlow<List<Schedule>?> = schedulesOf { scheduleKey() }
     /** 홈에 보이는 내 반의 일정 */
     val mySchedules: StateFlow<List<Schedule>?> = schedulesOf { myClassKey() }
+
+    /** 오늘 받은 학사일정. 다른 화면에 다녀와도 다시 받지 않습니다. */
+    private var savedPlans: Pair<Triple<String, String, String>, List<TermPlan>>? = null
+    /** 우리 학교의 학사일정. 받지 못했으면 null 이고 1분 뒤 다시 받습니다. 교육청과 연결되지 않은 학교는 비어 있습니다. */
+    val termPlans: StateFlow<List<TermPlan>?> = snapshotFlow { Triple(schoolInfo?.neisOffice.orEmpty(), schoolInfo?.neisCode.orEmpty(), todayDateString) }.flatMapLatest { key ->
+        val (office, code, _) = key
+        val saved = savedPlans?.takeIf { it.first == key }?.second
+        if (code.isEmpty()) flowOf(emptyList()) else if (saved != null) flowOf(saved) else flow<List<TermPlan>?> {
+            emit(emptyList())
+            while (true) {
+                val plans = try { Neis.plans(office, code) } catch (e: java.io.IOException) { Log.w("MainViewModel", "학사일정을 받지 못함", e); null } catch (e: org.json.JSONException) { Log.w("MainViewModel", "학사일정을 읽지 못함", e); null }
+                if (plans != null) savedPlans = key to plans
+                emit(plans)
+                if (plans != null) break
+                delay(60_000)
+            }
+        }
+    }.stateIn(viewModelScope, whileViewed, emptyList())
 
     fun canEditSchedule(s: Schedule): Boolean = isStaffUp() || (isLeaderUp() && s.key != Schedule.WHOLE_SCHOOL)
 
@@ -1339,6 +1359,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.insertTimetables(listOf(entry))
             showToast("📅 ${dayOfWeek}요일 ${period}교시 [$subject] 시간표가 저장되었습니다.")
         }
+    }
+
+    val isNeisSchool: Boolean get() = !schoolInfo?.neisCode.isNullOrEmpty()
+    var isWeekLoading by mutableStateOf(false)
+        private set
+    /** 넣기 전에 보여 주는 학교 시간표와 바뀌는 칸. 로그인한 사람이나 학교가 바뀌면 지웁니다. */
+    var schoolWeek by mutableStateOf<Pair<SchoolWeek, List<TimetableEntity>>?>(null)
+        private set
+    fun closeSchoolWeek() { schoolWeek = null }
+
+    fun fetchSchoolWeek() {
+        if (isWeekLoading || !allow(isLeaderUp(), "반장·실장")) return
+        val info = schoolInfo ?: return
+        val schoolId = currentUser?.schoolId ?: return
+        val uid = currentUser?.uid
+        val (grade, classNum) = timetableClass()
+        isWeekLoading = true
+        viewModelScope.launch {
+            try {
+                needInternet()
+                val week = Neis.week(info.neisOffice, info.neisCode, grade, classNum)
+                val changes = week?.let { weekChanges(it, schoolId, withTimeoutOrNull(10_000) { repository.subjectsNow(schoolId, grade, classNum) } ?: throw java.io.IOException("시간표 읽기 지연")) }
+                if (uid != currentUser?.uid || schoolId != currentUser?.schoolId || timetableClass() != grade to classNum) return@launch
+                if (changes == null) showToast("교육청에 올라온 ${grade}학년 ${classNum}반 시간표가 없어요.")
+                else if (changes.isEmpty()) showToast("이미 학교 시간표와 같아요.")
+                else schoolWeek = week to changes
+            } catch (e: UserMessageException) { showToast("⚠️ 인터넷에 연결된 뒤 다시 해 주세요.")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { Log.w("MainViewModel", "시간표를 받지 못함", e); showToast("⚠️ 시간표를 받지 못했어요. 잠시 뒤 다시 해 주세요.")
+            } finally { isWeekLoading = false }
+        }
+    }
+
+    /** 지금과 과목이 다른 칸. 과목이 같은 칸의 선생님과 교실은 남기고, 나이스에 과목이 없는 칸은 건드리지 않습니다. 웹의 fetchWeek 와 같습니다. */
+    private fun weekChanges(w: SchoolWeek, schoolId: String, now: Map<String, String>): List<TimetableEntity> = listOf("월", "화", "수", "목", "금").flatMap { day ->
+        w.week[day].orEmpty().mapIndexedNotNull { i, subject ->
+            if (subject.isEmpty() || now["$day-${i + 1}"] == subject) null
+            else TimetableEntity(id = "$schoolId-${w.grade}-${w.classNum}-$day-${i + 1}", schoolId = schoolId, grade = w.grade, classNum = w.classNum, dayOfWeek = day, period = i + 1, subject = subject, teacherName = "", classroom = "")
+        }
+    }
+
+    fun importSchoolWeek() {
+        val changes = schoolWeek?.second ?: return
+        schoolWeek = null
+        if (!allow(isLeaderUp(), "반장·실장") || changes.any { it.schoolId != currentUser?.schoolId }) return
+        viewModelScope.launch { repository.insertTimetables(changes); showToast("🏫 학교 시간표를 넣었어요.") }
     }
 
     fun seedDefaultTimetableForClass() {
