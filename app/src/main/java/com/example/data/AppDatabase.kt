@@ -71,8 +71,9 @@ abstract class AppDatabase : RoomDatabase() {
                     "integrated_management_db"
                 )
                 .addMigrations(FROM_8, FROM_9)
-                .fallbackToDestructiveMigration(true)
-                .fallbackToDestructiveMigrationOnDowngrade(true)
+                // 1.x 앱의 아주 옛날 표만 새로 만듭니다. 그 뒤로는 옮기는 방법(Migration)을 빠뜨리면
+                // 비공개 질문을 말없이 지우는 대신 앱이 열리지 않아, 올리기 전에 알 수 있습니다.
+                .fallbackToDestructiveMigrationFrom(true, 1, 2, 3, 4, 5, 6, 7)
                 .build()
                 INSTANCE = instance
                 instance

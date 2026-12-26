@@ -52,7 +52,7 @@ function render() {
     stops.push(onValue(ref, (s) => redraw(() => slot.replaceChildren(...[draw(s)].flat(9).filter(Boolean))), (e) => slot.replaceChildren(h('p', { cls: 'error' }, message(e)))));
     return slot;
   };
-  body.append(...[page.draw(watch, (r, f) => stops.push(onValue(r, f, (e) => console.error(e))))].flat(9).filter(Boolean));
+  body.append(...[page.draw(watch, (r, f, no = (e) => console.error(e)) => { const stop = onValue(r, f, no); stops.push(stop); return stop; })].flat(9).filter(Boolean));
 }
 
 window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });

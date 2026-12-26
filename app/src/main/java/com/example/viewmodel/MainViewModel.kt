@@ -125,7 +125,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Flows driven by the active schoolId
     private val activeSchoolIdFlow = snapshotFlow { effectiveSchoolId }
-    private val firestoreSyncManager = FirestoreSyncManager(db.appDao())
+    private val firestoreSyncManager = FirestoreSyncManager(db.appDao(), application.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE))
 
     var isFirebaseConnected by mutableStateOf(false)
         private set
@@ -134,6 +134,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var sendingOld by mutableStateOf(false)
     private var sendJob: kotlinx.coroutines.Job? = null
     private var warnedOld = false
+    /** 폰의 자료를 지울 때마다 올려, 같은 사람이 다시 들어와도 자료를 새로 받게 합니다. */
+    private val cacheRound = MutableStateFlow(0)
+    /** 화면을 떠난 목록도 메모리에 남으므로, 폰의 자료를 지울 때 함께 비웁니다. */
+    private val whileViewed = SharingStarted { viewers ->
+        cacheRound.flatMapLatest { round ->
+            val usual = SharingStarted.WhileSubscribed(5000).command(viewers)
+            if (round == 0) usual else usual.onStart { emit(SharingCommand.STOP_AND_RESET_REPLAY_CACHE) }
+        }
+    }
 
     init {
         try {
@@ -153,11 +162,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         // 같은 사람이라도 역할이나 반이 바뀌면 읽을 수 있는 자료가 달라지므로 다시 연결합니다.
         viewModelScope.launch {
-            var syncedSchool = ""
-            snapshotFlow { currentUser?.let { listOf(it.schoolId, it.uid, it.role, myClassKey()) } }.collect { session ->
-                if (syncedSchool.isNotEmpty() && syncedSchool != session?.get(0)) firestoreSyncManager.stopAndClear(syncedSchool)
-                syncedSchool = session?.get(0).orEmpty()
-                if (session != null) firestoreSyncManager.startSync(session[0], session[1], session[2], session[3])
+            combine(cacheRound, snapshotFlow { currentUser?.let { listOf(it.schoolId, it.uid, it.role, myClassKey()) } }) { round, session -> round to session }.distinctUntilChanged().collect {
+                // 알림이 늦게 오면 앞사람일 수 있어, 지금 로그인한 사람을 다시 봅니다.
+                val me = currentUser
+                if (me != null) firestoreSyncManager.startSync(me.schoolId, me.uid, me.role, myClassKey()) else firestoreSyncManager.stopSync()
             }
         }
 
@@ -192,6 +200,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (!signedIn && (currentUser != null || needsSchool)) isAuthModalVisible = false
                 val isNewLogin = profile != null && profile.uid != currentUser?.uid
                 val roleChanged = profile?.role != currentUser?.role
+                // 앞사람 자료를 다 지운 뒤에 화면을 엽니다.
+                if (firestoreSyncManager.openFor(profile?.schoolId.orEmpty(), profile?.uid.orEmpty())) cacheRound.value++
                 currentUser = profile
                 needsSchool = signedIn && profile == null
                 // 자동 로그인을 끈 사람도 알림은 계속 받도록, 로그인하지 않은 상태에서는 그대로 둡니다.
@@ -303,109 +313,109 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getRentalsFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val suggestions: StateFlow<List<SuggestionEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getSuggestionsFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val rosterNames: StateFlow<List<RosterNameEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getRosterNamesFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val uniformChecks: StateFlow<List<UniformCheckEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getUniformChecksFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val attendances: StateFlow<List<AttendanceEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getAttendancesFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val meritLogs: StateFlow<List<MeritLogEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getMeritLogsFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val cleanZones: StateFlow<List<CleanZoneEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getCleanZonesFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val funds: StateFlow<List<FundEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getFundsFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val votes: StateFlow<List<VoteEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getVotesFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val lostItems: StateFlow<List<LostItemEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getLostItemsFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val itemStocks: StateFlow<List<ItemStockEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getItemStocksFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val wrongAnswers: StateFlow<List<WrongAnswerEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getWrongAnswersFlow(schoolId)
         }
         .map { all -> all.map { it.copy(aiAnalysis = realAi(it.aiAnalysis), aiSimilarQuestion = realAi(it.aiSimilarQuestion)) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val questions: StateFlow<List<QuestionEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getQuestionsFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val projectGroups: StateFlow<List<ProjectGroupEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getProjectGroupsFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val projectTasks: StateFlow<List<ProjectTaskEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getProjectTasksFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val projectResources: StateFlow<List<ProjectResourceEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getProjectResourcesFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     val projectEvaluations: StateFlow<List<ProjectEvaluationEntity>> = activeSchoolIdFlow
         .flatMapLatest { schoolId ->
             if (schoolId.isEmpty()) flowOf(emptyList()) else repository.getProjectEvaluationsFlow(schoolId)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     var selectedProjectId by mutableStateOf<Long?>(null)
 
     val allUsers: StateFlow<List<UserEntity>> = repository.getAllUsersFlow()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, whileViewed, emptyList())
 
     // -------------------------------------------------------------
     // AUTHENTICATION AND SCHOOL CODES FLOW
@@ -1017,7 +1027,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             emit(null)
             emitAll(repository.seatsFlow(school, key).catch { Log.w("MainViewModel", "자리 배치를 읽지 못함", it); emit(null) })
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    }.stateIn(viewModelScope, whileViewed, null)
 
     fun shuffleSeats(text: String, cols: Int) {
         val names = text.split(Regex("[,\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
@@ -1051,7 +1061,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             emit(null)
             emitAll(repository.myRecordsFlow(school, uid).catch { Log.w("MainViewModel", "내 기록을 읽지 못함", it); emit(MyRecords("", emptyList(), emptyList())) })
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    }.stateIn(viewModelScope, whileViewed, null)
 
     /** 교사가 회원에게 열어 준 기록. 아직 받지 못했으면 null 입니다. */
     val recordAccess: StateFlow<Map<String, String>?> = snapshotFlow { if (isTeacher()) effectiveSchoolId else "" }.flatMapLatest { school ->
@@ -1059,7 +1069,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             emit(null)
             emitAll(repository.recordAccessFlow(school).catch { Log.w("MainViewModel", "기록 권한을 읽지 못함", it); emit(null) })
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    }.stateIn(viewModelScope, whileViewed, null)
 
     fun setRecordAccess(changes: Map<String, String?>, done: String, onSaved: () -> Unit = {}) {
         if (!allow(isTeacher(), "교사")) return
@@ -1084,7 +1094,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             emit(null)
             emitAll(repository.schedulesFlow(school, k).catch { Log.w("MainViewModel", "일정을 읽지 못함", it); emit(emptyList()) })
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    }.stateIn(viewModelScope, whileViewed, null)
     /** 고른 반의 일정. 아직 받지 못했으면 null 입니다. */
     val schedules: StateFlow<List<Schedule>?> = schedulesOf { scheduleKey() }
     /** 홈에 보이는 내 반의 일정 */
@@ -1118,7 +1128,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             emit(null)
             emitAll(repository.noticesFlow(school).catch { Log.w("MainViewModel", "공지를 읽지 못함", it); emit(emptyList()) })
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    }.stateIn(viewModelScope, whileViewed, null)
 
     /** 저장이 끝나야 [onSaved] 를 부릅니다. 실패하면 쓰던 글이 창에 남습니다. */
     fun saveNotice(notice: Notice, isNew: Boolean, onSaved: () -> Unit) {
@@ -1287,7 +1297,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             flowOf(emptyList())
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.stateIn(viewModelScope, whileViewed, emptyList())
 
     fun saveTimetableEntry(dayOfWeek: String, period: Int, subject: String, teacherName: String = "", classroom: String = "") {
         if (!allow(isLeaderUp(), "반장·실장")) return

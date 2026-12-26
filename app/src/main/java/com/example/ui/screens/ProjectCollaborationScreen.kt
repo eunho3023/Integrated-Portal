@@ -372,13 +372,15 @@ fun ProjectCollaborationScreen(viewModel: MainViewModel) {
                         tasks = currentTasks,
                         groupMembers = selectedGroup.membersData.split(",").map { it.trim() }
                     )
-                    "resources" -> ResourcesSubTab(
+                    // 자료와 평가는 모둠원과 교사에게만 옵니다.
+                    "resources", "eval" -> if (!canEdit) Text("🔒 자료와 평가는 모둠원과 교사만 볼 수 있어요.", fontSize = 12.sp, color = SpaceTextSoft, modifier = Modifier.padding(8.dp))
+                    else if (activeSubTab == "resources") ResourcesSubTab(
                         canEdit = canEdit,
                         resources = currentResources,
                         onAddResourceClick = { showNewResourceModal = true },
                         onDeleteResource = { res -> viewModel.deleteProjectResource(res) }
                     )
-                    "eval" -> ContributionEvalSubTab(
+                    else ContributionEvalSubTab(
                         group = selectedGroup,
                         tasks = currentTasks,
                         resources = currentResources,

@@ -477,7 +477,7 @@ const wrong = (watch, listen) => {
 async function removeProject(gid) {
   const sid = state.profile.schoolId, up = { [`project_groups/${sid}/${gid}`]: null };
   for (const name of ['project_tasks', 'project_resources', 'project_evaluations'])
-    for (const x of list(await get(col(name)))) if (x.gid === gid) up[`${name}/${sid}/${x.id}`] = null;
+    for (const x of list(await get(query(col(name), orderByChild('gid'), equalTo(gid))))) up[`${name}/${sid}/${x.id}`] = null;
   await update(at('/'), up);
 }
 // 자기 평가는 빼고, 같은 사람이 같은 팀원을 여러 번 평가했으면 마지막 것만 셉니다. 앱의 fairEvals(Models.kt)와 같습니다.
@@ -497,7 +497,18 @@ function contributions(names, tasks, files, evals) {
 }
 const bar = (percent) => h('div', { cls: 'bar' }, h('i', { style: `width:${percent}%` }));
 function projects(watch, listen) {
-  let groups = [], tasks = [], files = [], evals = [];
+  let groups = [], tasks = [];
+  // 자료와 평가는 모둠원과 교사만 읽습니다. 자기 모둠 것만 하나씩 받습니다.
+  const mates = new Map(), inTeam = (g) => can('teacher') || g.ownerUid === state.user.uid || !!g.memberUids?.[state.user.uid];
+  const follow = () => {
+    for (const [gid, t] of mates) if (!groups.some((g) => g.id === gid && inTeam(g))) { t.stops.forEach((f) => f()); mates.delete(gid); }
+    for (const g of groups) if (inTeam(g) && !mates.has(g.id)) {
+      const t = { stops: [], project_resources: [], project_evaluations: [] }; mates.set(g.id, t);
+      for (const name of ['project_resources', 'project_evaluations']) t.stops.push(listen(query(col(name), orderByChild('gid'), equalTo(g.id)), (s) => { t[name] = list(s); draw(); },
+        // 끊긴 사이에 모둠이 아직 서버에 없었으면 거절됩니다. 조금 뒤 한 번 더 물어봅니다.
+        (e) => { console.error(e); if (box.isConnected && mates.get(g.id) === t) setTimeout(() => { if (box.isConnected && mates.get(g.id) === t) { t.stops.forEach((f) => f()); mates.delete(g.id); follow(); } }, 3000); }));
+    }
+  };
   const opened = new Set(); // 자료가 바뀌어 다시 그려도 펼친 칸을 그대로 둡니다.
   const fold = (key, title, ...kids) => h('details', { open: opened.has(key), ontoggle: (e) => { if (e.target.open) opened.add(key); else opened.delete(key); } }, h('summary', {}, title), h('div', { cls: 'stack' }, kids));
   const box = h('div', { cls: 'stack' });
@@ -507,7 +518,7 @@ function projects(watch, listen) {
     const me = state.user.uid, team = g.memberUids || {}, asks = Object.entries(g.joinRequests || {}), edit = own || !!team[me], at_ = (p) => col('project_groups', `${g.id}/${p}`);
     const accept = (uid, name) => { const names = (g.membersData || '').split(',').map((m) => m.trim()).filter(Boolean);
       return patch('project_groups', g.id, { [`memberUids/${uid}`]: name, [`joinRequests/${uid}`]: null, membersData: (names.includes(name) ? names : [...names, name]).join(', ') }); };
-    const names = (g.membersData || '').split(',').map((m) => m.trim()).filter(Boolean), docs = files.filter((x) => String(x.projectId) === g.id), marks = evals.filter((x) => String(x.projectId) === g.id), others = names.filter((n) => n !== state.profile.displayName && n !== team[me]);
+    const names = (g.membersData || '').split(',').map((m) => m.trim()).filter(Boolean), docs = mates.get(g.id)?.project_resources || [], marks = mates.get(g.id)?.project_evaluations || [], others = names.filter((n) => n !== state.profile.displayName && n !== team[me]);
     const score = (label, name) => field(label, name, { options: ['5', '4', '3', '2', '1'].map((x) => [x, `${'★'.repeat(x)} ${x}점`]) });
     return card(g.title, h('div', { cls: 'row' }, tag(g.subject), tag(`마감 ${g.dueDate}`, g.dueDate < today() ? 'bad' : 'warn'), tag(`${done}/${t.length} 완료`, 'ok')), empty(`모둠원: ${g.membersData || ''}`), bar(t.length ? (done / t.length) * 100 : 0),
       own && asks.map(([uid, name]) => h('div', { cls: 'row' }, h('span', {}, `${name} 님이 참여를 신청했어요.`), btn('승인', () => accept(uid, name), { cls: 'small', done: '모둠원으로 추가했어요.' }), btn('거절', () => patch('project_groups', g.id, { [`joinRequests/${uid}`]: null }), { cls: 'small danger' }))),
@@ -520,21 +531,20 @@ function projects(watch, listen) {
         (d) => add('project_tasks', { ...d, createdBy: me, gid: g.id, projectId: Number(g.id), status: '대기', contributionWeight: Number(d.contributionWeight) }), { done: '할 일을 추가했어요.' }),
       fold(`${g.id}-progress`, '📅 팀원별 진행 현황', names.map((m) => { const mine = t.filter((x) => x.assigneeName === m), ok = mine.filter((x) => x.status === '완료').length, pc = mine.length ? Math.floor((ok / mine.length) * 100) : 0;
         return h('div', {}, h('div', { cls: 'row between' }, h('span', {}, `👤 ${m}`), h('span', { cls: 'muted' }, `${ok} / ${mine.length}건 완료 (${pc}%)`)), bar(pc)); })),
-      fold(`${g.id}-files`, `📂 자료 & 링크 공유함 (${docs.length})`, docs.length ? newest([...docs]).map((x) => h('div', {}, h('div', { cls: 'row' }, h('strong', {}, x.title), tag(x.resourceType), h('span', { cls: 'muted' }, `${x.uploaderName} · ${x.date}`)),
+      !edit && empty('🔒 자료와 평가는 모둠원과 교사만 볼 수 있어요.'),
+      edit && fold(`${g.id}-files`, `📂 자료 & 링크 공유함 (${docs.length})`, docs.length ? newest([...docs]).map((x) => h('div', {}, h('div', { cls: 'row' }, h('strong', {}, x.title), tag(x.resourceType), h('span', { cls: 'muted' }, `${x.uploaderName} · ${x.date}`)),
         /^https?:\/\//i.test(x.linkOrContent) ? h('a', { href: x.linkOrContent, target: '_blank', rel: 'noopener noreferrer' }, x.linkOrContent) : h('p', { cls: 'pre' }, x.linkOrContent),
         h('div', { cls: 'row' }, btn('복사하기', () => navigator.clipboard.writeText(x.linkOrContent), { cls: 'small', done: '복사했어요.' }), edit && btn('삭제', () => drop('project_resources', x.id), { cls: 'small danger', ask: '이 자료를 삭제할까요?' })))) : empty('공유된 자료가 없어요.'),
         edit && form([field('자료 제목', 'title', { maxlength: 80 }), field('자료 구분', 'resourceType', { options: ['참고자료/링크', '보고서초안', '발표자료', '회의록'] }), field('웹 주소나 내용', 'linkOrContent', { area: true, wide: true, maxlength: 3000 })], '자료 공유하기',
           (d) => add('project_resources', { ...d, gid: g.id, projectId: Number(g.id), uploaderName: state.profile.displayName, date: today() }), { done: '자료를 공유했어요.' })),
-      fold(`${g.id}-score`, '📊 기여도 & 상호평가', contributions(names, t, docs, marks).map((r) => h('div', {}, h('div', { cls: 'row between' }, h('strong', {}, `👤 ${r.name}`), h('span', {}, tag(r.badge, 'ok'), ` 기여도 ${r.percent.toFixed(1)}%`)), bar(r.percent),
+      edit && fold(`${g.id}-score`, '📊 기여도 & 상호평가', contributions(names, t, docs, marks).map((r) => h('div', {}, h('div', { cls: 'row between' }, h('strong', {}, `👤 ${r.name}`), h('span', {}, tag(r.badge, 'ok'), ` 기여도 ${r.percent.toFixed(1)}%`)), bar(r.percent),
         h('span', { cls: 'muted' }, `📌 과제 완료 ${r.done}/${r.total}건 · 📂 자료 공유 ${r.shared}건 · ⭐ 동료 평점 ${r.star.toFixed(1)}`), r.comments.map((c) => h('p', { cls: 'pre' }, `💬 ${c}`)))),
-        edit && (others.length ? empty('팀원마다 평가 하나만 남아요. 다시 내면 새 평가로 바뀌어요.') : empty('평가할 다른 팀원이 없어요.')), edit && others.length > 0 && form([field('평가할 팀원', 'targetMemberName', { options: others }), score('책임감 & 약속 준수', 'responsibilityScore'), score('성과물 완성도', 'qualityScore'), score('소통 및 협력', 'collaborationScore'), field('한 줄 피드백 (선택, 학교 사람들이 볼 수 있어요)', 'comment', { required: false, maxlength: 300, wide: true })], '상호평가 제출하기',
+        edit && (others.length ? empty('팀원마다 평가 하나만 남아요. 다시 내면 새 평가로 바뀌어요.') : empty('평가할 다른 팀원이 없어요.')), edit && others.length > 0 && form([field('평가할 팀원', 'targetMemberName', { options: others }), score('책임감 & 약속 준수', 'responsibilityScore'), score('성과물 완성도', 'qualityScore'), score('소통 및 협력', 'collaborationScore'), field('한 줄 피드백 (선택, 모둠원과 교사가 볼 수 있어요)', 'comment', { required: false, maxlength: 300, wide: true })], '상호평가 제출하기',
           (d) => set(col('project_evaluations', `${g.id}_${me}_${d.targetMemberName.replace(/[.#$[\]/]/g, '_')}`), { schoolId: state.profile.schoolId, gid: g.id, projectId: Number(g.id), evaluatorUid: me, evaluatorName: state.profile.displayName, targetMemberName: d.targetMemberName, responsibilityScore: Number(d.responsibilityScore), qualityScore: Number(d.qualityScore), collaborationScore: Number(d.collaborationScore), comment: d.comment, date: today() }), { done: '평가를 제출했어요.' })),
       own && h('div', {}, btn('프로젝트 삭제', () => removeProject(g.id), { cls: 'small danger', ask: '프로젝트와 할 일, 자료, 평가를 모두 삭제할까요?' })));
   }) : [card(null, empty('아직 프로젝트가 없어요.'))])));
-  listen(col('project_groups'), (s) => { groups = list(s); draw(); });
+  listen(col('project_groups'), (s) => { groups = list(s); follow(); draw(); });
   listen(col('project_tasks'), (s) => { tasks = list(s); draw(); });
-  listen(col('project_resources'), (s) => { files = list(s); draw(); });
-  listen(col('project_evaluations'), (s) => { evals = list(s); draw(); });
   return [box, card('🤝 프로젝트 만들기', form([field('제목', 'title', { maxlength: 60 }), field('과목', 'subject', { maxlength: 20 }), field('마감일', 'dueDate', { type: 'date' }), field('모둠원 (쉼표로 구분)', 'membersData', { maxlength: 300, wide: true })], '만들기',
     (d) => add('project_groups', { ...d, status: '진행중', createdAt: today(), ownerUid: state.user.uid }), { done: '프로젝트를 만들었어요.' }))];
 }

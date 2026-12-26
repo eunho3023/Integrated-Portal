@@ -304,6 +304,10 @@ interface AppDao {
     @Query("UPDATE users SET password = '' WHERE password != ''")
     suspend fun erasePasswords()
 
+    /** 서버에서 받은 자료가 폰에 남아 있는 학교 */
+    @Query("SELECT schoolId FROM users UNION SELECT schoolId FROM rentals UNION SELECT schoolId FROM suggestions UNION SELECT schoolId FROM roster_names UNION SELECT schoolId FROM uniform_checks UNION SELECT schoolId FROM attendances UNION SELECT schoolId FROM merit_logs UNION SELECT schoolId FROM clean_zones UNION SELECT schoolId FROM funds UNION SELECT schoolId FROM votes UNION SELECT schoolId FROM lost_items UNION SELECT schoolId FROM item_stocks UNION SELECT schoolId FROM wrong_answers UNION SELECT schoolId FROM project_groups UNION SELECT schoolId FROM project_tasks UNION SELECT schoolId FROM project_resources UNION SELECT schoolId FROM project_evaluations UNION SELECT schoolId FROM timetables UNION SELECT schoolId FROM questions WHERE isPublic = 1")
+    suspend fun cachedSchools(): List<String>
+
     @Transaction
     suspend fun clearSchoolCache(schoolId: String) {
         clearRentals(schoolId)

@@ -242,7 +242,7 @@ const G = { id: 1766570000001, schoolId: 'A', title: 'g', ownerUid: 's', members
 test('모둠 자료는 만든 사람, 승인된 모둠원, 교사만 바꾼다', async () => {
   await ok(set(ref(as('s'), `project_groups/A/${gid}`), G));
   for (const p of ['project_tasks', 'project_resources']) {
-    await ok(set(ref(as('s'), `${p}/A/1`), work)); await ok(get(ref(as('s2'), `${p}/A`))); await no(get(ref(as('x'), `${p}/A`)));
+    await ok(set(ref(as('s'), `${p}/A/1`), work)); await no(get(ref(as('x'), `${p}/A`)));
     await no(set(ref(as('s2'), `${p}/A/2`), work)); await no(update(ref(as('s2'), `${p}/A/1`), { status: '완료' })); await no(remove(ref(as('l'), `${p}/A/1`)));
     await ok(update(ref(as('t'), `${p}/A/1`), { status: '완료' }));
   }
@@ -253,6 +253,19 @@ test('모둠 자료는 만든 사람, 승인된 모둠원, 교사만 바꾼다',
   await ok(update(ref(as('s'), mine), { 'memberUids/s2': 's2', 'joinRequests/s2': null })); await ok(update(ref(as('s2'), 'project_tasks/A/1'), { status: '진행중' })); await no(update(ref(as('s2'), mine), { title: 'z' }));
   await ok(remove(ref(as('s2'), `${mine}/memberUids/s2`))); await no(remove(ref(as('s2'), 'project_tasks/A/1')));
   await ok(update(ref(as('s')), { [mine]: null, 'project_tasks/A/1': null, 'project_resources/A/1': null }));
+});
+test('모둠 자료와 평가는 모둠원과 교사만 읽는다', async () => {
+  const team = { ...G, memberUids: { s2: 's2' } }, of = (uid, p, id = gid) => query(ref(as(uid), `${p}/A`), orderByChild('gid'), equalTo(id));
+  await ok(set(ref(as('s'), `project_groups/A/${gid}`), team)); await ok(set(ref(as('l'), 'project_groups/A/99'), { ...G, id: 99, ownerUid: 'l' }));
+  await ok(get(ref(as('l'), 'project_groups/A'))); await ok(get(ref(as('l'), 'project_tasks/A')));
+  for (const p of ['project_resources', 'project_evaluations']) {
+    for (const uid of ['s', 's2', 't']) await ok(get(of(uid, p)));
+    await ok(get(ref(as('t'), `${p}/A`)));
+    for (const uid of ['l', 'f', 'x']) await no(get(of(uid, p)));
+    for (const uid of ['s', 's2', 'l', 'f', 'x', undefined]) await no(get(ref(as(uid), `${p}/A`)));
+    await no(get(of('s2', p, '99'))); await no(get(of('s', p, 'none'))); await no(get(of('s', p, null))); await no(get(query(ref(as('s'), `${p}/A`), orderByChild('gid')))); await no(get(query(ref(as('s'), `${p}/A`), orderByChild('uploaderName'), equalTo(gid)))); await no(get(ref(as('s2'), `${p}/A/1`)));
+  }
+  await ok(set(ref(as('s2'), `project_groups/A/${gid}/memberUids/s2`), null)); await no(get(of('s2', 'project_resources')));
 });
 test('할 일은 모둠을 만든 사람, 그 할 일을 만든 사람, 교사만 지운다', async () => {
   const team = { ...G, memberUids: { s2: 's2', l: 'l' } }, at = (uid, id) => ref(as(uid), `project_tasks/A/${id}`), task = { ...work, taskName: 'a', status: '대기' };
