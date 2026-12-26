@@ -13,6 +13,7 @@ a{color:var(--accent)}
 hr{border:0;border-top:1px solid var(--line);width:100%;margin:4px 0}
 .center{text-align:center;padding:20vh 16px}
 .muted{color:var(--soft);font-size:.9rem}
+.dish{margin-top:6px}.allergy{color:var(--soft);font-size:.85rem}
 .now{color:var(--cyan);font-size:.85rem;font-weight:600}
 .shell{display:grid;grid-template-columns:256px minmax(0,1fr);max-width:1400px;margin:0 auto}
 nav{background:var(--panel);border-right:1px solid var(--line);padding:18px 12px;position:sticky;top:0;height:100vh;overflow:auto}

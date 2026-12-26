@@ -41,17 +41,24 @@ function mealCard() {
   const s = state.school;
   if (!s.neisCode) return card('🍱 급식', empty('이 학교는 교육청 정보와 연결되지 않아 급식을 볼 수 없어요.'));
   const out = h('div', { cls: 'grid' });
+  const note = h('p', { cls: 'muted', hidden: true }, '알레르기는 학교가 교육청에 올린 내용이에요. 표시가 없어도 들어 있을 수 있으니, 알레르기가 있으면 급식실에 꼭 확인하세요.');
   const load = async (date) => {
+    note.hidden = true;
     out.replaceChildren(empty('불러오는 중…'));
     try {
       const m = await meals(s, date);
       if (input.value !== date) return;
-      out.replaceChildren(...(m.length ? m.map((x) => h('div', {}, h('h3', {}, x.type), x.dishes.map((d) => h('div', {}, d)), empty(x.kcal))) : [empty('이날은 등록된 급식이 없어요.')]));
-    } catch (e) { out.replaceChildren(h('p', { cls: 'error' }, e.message)); }
+      note.hidden = !m.length;
+      out.replaceChildren(...(m.length ? m.map((x) => h('div', {}, h('h3', {}, x.type), x.dishes.map((d) => h('div', { cls: 'dish' }, d.name, d.allergies.length ? h('div', { cls: 'allergy' }, `알레르기: ${d.allergies.join(', ')}`) : null)), empty(x.kcal))) : [empty('이날은 등록된 급식이 없어요.')]));
+    } catch (e) { if (input.value === date) out.replaceChildren(h('p', { cls: 'error' }, e.message)); }
   };
-  const input = h('input', { type: 'date', value: today(), 'aria-label': '급식 날짜', onchange: () => input.value && load(input.value) });
+  const input = h('input', { type: 'date', value: today(), 'aria-label': '급식 날짜', onchange: () => {
+    if (input.value) return load(input.value);
+    note.hidden = true;
+    out.replaceChildren(empty('날짜를 골라 주세요.'));
+  } });
   load(today());
-  return card('🍱 급식', h('div', { cls: 'row' }, input), out);
+  return card('🍱 급식', h('div', { cls: 'row' }, input), out, note);
 }
 const go = (keys) => keys.filter((k) => can(PAGES[k].role || 'student')).map((k) => h('a', { href: `#${k}`, cls: `a-${k === 'timetable' ? 'cyan' : PAGES[k].accent}` }, PAGES[k].title));
 // 글이 저장된 뒤 앱을 쓰는 사람들의 휴대폰에 알립니다 (functions/api/notify.js). 실패해도 글은 그대로입니다.

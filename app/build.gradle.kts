@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.integratedmanager.pwkqla"
     minSdk = 24
     targetSdk = 36
-    versionCode = 322
-    versionName = "2.12.2"
+    versionCode = 323
+    versionName = "2.13.0"
 
     // -PfirebaseEmulator=true 로 빌드하면 실제 서버 대신 내 컴퓨터의 에뮬레이터에 연결합니다. 배포용에는 쓰지 마세요.
     val firebaseEmulator = providers.gradleProperty("firebaseEmulator").orNull == "true"
