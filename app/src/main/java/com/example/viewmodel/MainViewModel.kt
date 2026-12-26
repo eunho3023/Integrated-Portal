@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitAll
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -158,6 +159,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             android.util.Log.e("MainViewModel", "Failed to setup Firebase connected listener", e)
             isFirebaseConnected = false
+        }
+
+        // 끊긴 지 오래되면 Firebase 가 다시 연결하는 데 30초쯤 걸리므로, 인터넷이 돌아오면 바로 연결합니다.
+        viewModelScope.launch {
+            var lost = false
+            // 인터넷 상태를 알 수 없는 폰에서는 예전처럼 Firebase 가 알아서 다시 연결합니다.
+            authRepository.network(application).catch { Log.w("MainViewModel", "인터넷 상태를 읽지 못함", it) }.collectLatest { network ->
+                if (network == null) { lost = true; return@collectLatest }
+                // 막 켜진 인터넷이 자리 잡을 시간. 앱을 켤 때는 처음 연결하는 중이므로 더 기다립니다.
+                delay(if (lost) 1_000 else 5_000)
+                if (!isFirebaseConnected && authRepository.signedIn != null) authRepository.reconnect()
+            }
         }
 
         // 같은 사람이라도 역할이나 반이 바뀌면 읽을 수 있는 자료가 달라지므로 다시 연결합니다.
