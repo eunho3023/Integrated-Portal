@@ -1,5 +1,9 @@
 package com.example.data
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.Log
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
@@ -14,6 +18,7 @@ import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.security.SecureRandom
 import java.util.UUID
@@ -61,6 +66,17 @@ class AuthRepository {
 
     /** 끊긴 지 오래되면 다시 연결하는 데 30초쯤 걸리므로, 기다리지 않고 바로 연결합니다. */
     fun reconnect() { Fb.db.goOffline(); Fb.db.goOnline() }
+
+    /** 지금 쓰는 인터넷과, 실제로 통하는지. 끊기면 null 이고, 와이파이의 로그인 페이지를 통과해도 값이 바뀝니다. */
+    fun network(context: Context): Flow<Pair<Network, Boolean>?> = callbackFlow {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, able: NetworkCapabilities) { trySend(network to able.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) }
+            override fun onLost(network: Network) { trySend(null) }
+        }
+        manager.registerDefaultNetworkCallback(callback)
+        awaitClose { manager.unregisterNetworkCallback(callback) }
+    }.distinctUntilChanged()
 
     suspend fun signUp(email: String, password: String) {
         if (password.length < 8) throw UserMessageException("비밀번호는 8자 이상으로 정해 주세요.")
