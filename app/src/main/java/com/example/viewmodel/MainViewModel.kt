@@ -1223,7 +1223,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // -------------------------------------------------------------
     // SCHOOL MEAL / LUNCH CHECK METHODS WITH DATE PICKER
     // -------------------------------------------------------------
-    var schoolMealMenu by mutableStateOf<List<String>>(emptyList())
+    var schoolMealMenu by mutableStateOf<List<Meal>>(emptyList())
     var isMealLoading by mutableStateOf(false)
     var schoolMealInfoMessage by mutableStateOf("")
 
@@ -1254,7 +1254,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fetchSchoolMeal(selectedMealDateYmd)
     }
 
+    private var mealRound = 0
+
     fun fetchSchoolMeal(dateYmd: String = selectedMealDateYmd) {
+        val round = ++mealRound // 늦게 온 다른 날이나 다른 학교의 급식이 보이지 않게 합니다.
+        schoolMealMenu = emptyList()
+        isMealLoading = false
         val info = schoolInfo ?: return
         if (info.neisCode.isEmpty()) {
             schoolMealMenu = emptyList()
@@ -1266,27 +1271,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val url = "https://open.neis.go.kr/hub/mealServiceDietInfo?KEY=$activeSchoolApiKey&Type=json&pIndex=1&pSize=5&ATPT_OFCDC_SC_CODE=${info.neisOffice}&SD_SCHUL_CODE=${info.neisCode}&MLSV_YMD=$dateYmd"
                 val response = fetchFromNeis(url)
+                if (round != mealRound || schoolInfo?.neisCode != info.neisCode) return@launch
                 val json = JSONObject(response)
                 if (json.has("mealServiceDietInfo")) {
                     val array = json.getJSONArray("mealServiceDietInfo").getJSONObject(1).getJSONArray("row")
-                    val meals = mutableListOf<String>()
-                    for (i in 0 until array.length()) {
-                        val row = array.getJSONObject(i)
-                        val dish = row.optString("DDISH_NM", "").replace("<br/>", "\n").replace(Regex("\\([0-9.]+\\)"), "")
-                        val mealType = row.optString("MMEAL_SC_NM", "중식")
-                        meals.add("🍱 [$mealType]\n$dish")
-                    }
-                    schoolMealMenu = meals
+                    schoolMealMenu = (0 until array.length()).map { array.getJSONObject(it) }
+                        .map { Meal(it.optString("MMEAL_SC_NM", "중식"), readDishes(it.optString("DDISH_NM"))) }
                     schoolMealInfoMessage = "✅ 교육청 NEIS 실시간 급식 정보를 불러왔습니다."
                 } else {
+                    if (json.optJSONObject("RESULT")?.optString("CODE") != "INFO-200") error("NEIS 오류")
                     schoolMealMenu = emptyList()
                     schoolMealInfoMessage = "🏫 급식 정보가 없거나 휴업일입니다."
                 }
             } catch (e: Exception) {
+                if (round != mealRound) return@launch
                 schoolMealMenu = emptyList()
                 schoolMealInfoMessage = "⚠️ 급식 정보를 불러오지 못했습니다. 잠시 뒤 다시 해 주세요."
             } finally {
-                isMealLoading = false
+                if (round == mealRound) isMealLoading = false
             }
         }
     }

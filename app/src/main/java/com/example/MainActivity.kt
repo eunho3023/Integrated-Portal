@@ -1242,8 +1242,9 @@ fun MealCheckModalDialog(
             }
         },
         text = {
+            // 높이가 바뀌면 날짜 단추가 움직여 창 밖이 눌리므로 고정합니다.
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
@@ -1285,8 +1286,10 @@ fun MealCheckModalDialog(
                             Text(
                                 text = viewModel.selectedMealDateFormatted,
                                 color = Color.White,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.weight(1f)
                             )
 
                             Button(
@@ -1363,15 +1366,20 @@ fun MealCheckModalDialog(
                                     .border(1.dp, NeonAmber.copy(alpha = 0.3f), RoundedCornerShape(10.dp)),
                                 colors = CardDefaults.cardColors(containerColor = PanelSolid.copy(alpha = 0.9f))
                             ) {
-                                Text(
-                                    text = item,
-                                    color = SpaceText,
-                                    fontSize = 13.sp,
-                                    lineHeight = 20.sp,
-                                    modifier = Modifier.padding(12.dp)
-                                )
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text("🍱 ${item.type}", color = NeonAmber, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    item.dishes.forEach { dish ->
+                                        Column {
+                                            Text(dish.name, color = SpaceText, fontSize = 13.sp)
+                                            if (dish.allergies.isNotEmpty()) {
+                                                Text("알레르기: ${dish.allergies.joinToString(", ")}", color = SpaceTextSoft, fontSize = 11.5.sp, lineHeight = 16.sp)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
+                        Text("알레르기는 학교가 교육청에 올린 내용이에요. 표시가 없어도 들어 있을 수 있으니, 알레르기가 있으면 급식실에 꼭 확인하세요.", color = SpaceTextSoft, fontSize = 11.5.sp, lineHeight = 16.sp)
                     }
                 }
             }
