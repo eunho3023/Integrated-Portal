@@ -46,7 +46,6 @@ fun QaScreen(
     var contentInput by remember { mutableStateOf("") }
 
     val currentUid = viewModel.currentUser?.uid ?: ""
-    val currentUserRole = viewModel.currentUser?.role ?: ""
 
     val levels = listOf("전체", "기초", "기본", "심화")
     val levelOptions = listOf("기초", "기본", "심화")
@@ -56,7 +55,7 @@ fun QaScreen(
     val filteredList = questions.filter { q ->
         (selectedLevelFilter == "전체" || q.level == selectedLevelFilter) &&
         (selectedSubjectFilter == "전체" || q.subject == selectedSubjectFilter) &&
-        (q.isPublic || q.authorUid == currentUid || currentUserRole == "teacher")
+        (q.isPublic || q.authorUid == currentUid)
     }
 
     Box(modifier = modifier.fillMaxSize()) {
