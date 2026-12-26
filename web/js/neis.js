@@ -7,6 +7,21 @@ async function call(service, params) {
   if (j.RESULT?.CODE === 'INFO-200') return []; // 자료 없음
   throw new Error('교육청 서버에서 자료를 받지 못했어요.');
 }
+// 학교 시간표와 학사일정은 인증키가 있어야 다 받을 수 있어서 우리 서버(functions/api/neis.js)를 거칩니다.
+async function tidy(school, params) {
+  const r = await fetch(`/api/neis?${new URLSearchParams({ office: school.neisOffice, school: school.neisCode, ...params })}`);
+  if (!r.ok) throw new Error('교육청 자료를 받지 못했어요. 잠시 뒤 다시 해 주세요.');
+  return r.json();
+}
+/** 한 반의 요즘 시간표 { from, to, week: { 월: [1교시, …], … } }. 자료가 없으면 week 가 null 입니다. */
+export const schoolWeek = (school, grade, cls) => tidy(school, { kind: 'timetable', grade, class: cls });
+const saved = new Map();
+/** 아직 끝나지 않은 학사일정. 같은 학교는 한 번만 받고, 받지 못하면 다음에 다시 받습니다. */
+export function schoolPlans(school) {
+  const k = `${school.neisCode}${new Date().toDateString()}`;
+  if (!saved.has(k)) saved.set(k, tidy(school, { kind: 'schedule' }).then((j) => j.plans).catch((e) => { saved.delete(k); throw e; }));
+  return saved.get(k);
+}
 export const findSchools = async (name) => (await call('schoolInfo', { SCHUL_NM: name }))
   .map((s) => ({ name: s.SCHUL_NM, region: s.LCTN_SC_NM || '', address: s.ORG_RDNMA || '', office: s.ATPT_OFCDC_SC_CODE, code: s.SD_SCHUL_CODE }));
 // 학교 급식의 알레르기 번호(1~19). NEIS 급식식단정보의 번호와 같고, 앱의 Meal.kt 와 같은 규칙입니다.

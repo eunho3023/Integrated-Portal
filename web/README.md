@@ -68,6 +68,18 @@ adb reverse tcp:9000 tcp:9000
 npx wrangler pages secret put FCM_KEY --project-name school-note
 ```
 
+## 학교 시간표와 학사일정
+
+웹과 앱이 `/api/neis`(`functions/api/neis.js`)를 부르면, 이 서버가 교육부 나이스 자료를 정리해 줍니다. 누구나 볼 수 있는 자료라 로그인은 확인하지 않고, 결과를 3시간 동안 다시 씁니다.
+
+- 시간표는 최근 수업한 20일에서 요일과 교시마다 가장 자주 나온 과목입니다. 시험 기간과 공휴일은 빼고, 선택과목처럼 한 교시에 과목이 여러 개면 비워 둡니다.
+- 학사일정은 저장하지 않고 보여 주기만 합니다.
+- 비밀 값 `NEIS_KEY`([나이스 교육정보 개방 포털](https://open.neis.go.kr)의 인증키)는 Cloudflare 에만 등록합니다. 키가 없으면 나이스가 5개까지만 주므로 이 기능은 꺼집니다.
+
+```
+npx wrangler pages secret put NEIS_KEY --project-name school-note
+```
+
 ## 내 컴퓨터에서 테스트
 
 자바 17 이상이 필요합니다. 실제 데이터를 건드리지 않습니다.

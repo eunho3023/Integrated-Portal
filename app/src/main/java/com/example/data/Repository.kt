@@ -334,6 +334,11 @@ class AppRepository(private val appDao: AppDao, private val isOnline: () -> Bool
         list.groupBy { it.schoolId }.forEach { (school, rows) -> send("timetables/$school", rows.associateBy { it.id }) }
     }
 
+    /** 서버에 지금 저장된 한 반의 과목("월-1" → 과목). 휴대폰에 아직 덜 받았을 수 있어 서버에서 바로 읽습니다. */
+    suspend fun subjectsNow(schoolId: String, grade: String, classNum: String): Map<String, String> =
+        Fb.root.child("timetables").child(schoolId).get().awaitTask()!!.children.filter { it.str("grade") == grade && it.str("classNum") == classNum }
+            .associate { "${it.str("dayOfWeek")}-${it.child("period").value}" to it.str("subject") }
+
     suspend fun deleteTimetable(entry: TimetableEntity) { appDao.deleteTimetable(entry); remove("timetables", entry.schoolId, listOf(entry.id)) }
 
     private companion object { const val TAG = "RealtimeDBSync" }

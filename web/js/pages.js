@@ -1,7 +1,7 @@
 import { auth, at, col, add, created, patch, drop, list, newId, state, can, ROLES, set, update, remove, push, get, increment } from './db.js';
 import { query, orderByChild, equalTo, serverTimestamp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
 import { h, card, form, field, btn, tag, table, empty, num, won, ymd, run, toast, live, askBox, formBox, copyBtns, clockCard } from './ui.js';
-import { meals } from './neis.js';
+import { meals, schoolPlans, schoolWeek } from './neis.js';
 import { newInviteCode, removeMember } from './auth.js';
 
 // 여러 기록을 한 번에 지웁니다. 되돌릴 수 없어 먼저 묻습니다.
@@ -100,6 +100,11 @@ const daysLeft = (d) => Math.round((Date.parse(d) - Date.parse(today())) / 864e5
 const dday = (d) => { const n = daysLeft(d); return n < 0 ? '지남' : n ? `D-${n}` : 'D-DAY'; };
 const byDate = (a) => a.sort((x, y) => x.date.localeCompare(y.date) || Number(x.id) - Number(y.id));
 const planRow = (p) => [h('div', { cls: 'row' }, tag(p.kind, KINDS[p.kind]), h('strong', {}, p.title), p.key === 'all' && tag('학교 전체')), h('span', { cls: 'muted' }, `${dday(p.date)} · ${p.date} (${'일월화수목금토'[new Date(`${p.date}T00:00`).getDay()] ?? '?'})`)];
+const dayText = (d) => `${d} (${'일월화수목금토'[new Date(`${d}T00:00`).getDay()] ?? '?'})`;
+// 나이스의 학사일정입니다. 보기만 하고, 그 학년에 있는 것만 보여 줍니다. 앱의 TermRow 와 같습니다.
+const termRow = (p) => [h('div', { cls: 'row' }, tag('학사일정', p.rest ? 'bad' : 'ok'), h('strong', {}, p.title), p.rest && tag('쉬는 날')),
+  h('span', { cls: 'muted' }, `${p.date < today() ? '진행 중' : dday(p.date)} · ${dayText(p.date)}${p.end === p.date ? '' : ` ~ ${dayText(p.end)}`}`)];
+const termPlans = async (grade) => (state.school.neisCode ? (await schoolPlans(state.school)).filter((p) => p.grades.includes(Number(grade)) && p.end >= today()) : []);
 // 한 반과 학교 전체의 일정을 함께 듣고, 둘 다 받은 뒤에 그립니다.
 function listenPlans(listen, key, show) {
   const got = {};
@@ -107,15 +112,23 @@ function listenPlans(listen, key, show) {
 }
 function planHome(listen) {
   const slot = h('div', { cls: 'a-magenta' }); slot.style.display = 'none';
+  let mine = [], term = [];
+  // 숙제와 시험이 밀리지 않게, 학사일정은 가장 가까운 하나만 아래에 보여 줍니다.
+  const draw = () => {
+    const all = mine.length + term.length, shown = Math.min(mine.length, 3) + Math.min(term.length, 1);
+    slot.style.display = all ? '' : 'none';
+    slot.replaceChildren(card('🗓️ 다가오는 일정', [...mine.slice(0, 3).map(planRow), ...term.slice(0, 1).map(termRow)].map((r) => h('a', { href: '#plans', cls: 'notice' }, r)), all > shown && h('a', { href: '#plans' }, `모두 보기 (${all}개)`)));
+  };
+  termPlans(state.profile.grade || '1').then((a) => { term = a; draw(); }).catch(console.warn);
   listenPlans(listen, `${state.profile.grade || '1'}학년-${state.profile.classNum || '1'}반`, (all) => {
-    const rows = all.filter((p) => daysLeft(p.date) >= 0);
-    slot.style.display = rows.length ? '' : 'none';
-    slot.replaceChildren(card('🗓️ 다가오는 일정', rows.slice(0, 3).map((p) => h('a', { href: '#plans', cls: 'notice' }, planRow(p))), rows.length > 3 && h('a', { href: '#plans' }, `모두 보기 (${rows.length}개)`)));
+    mine = all.filter((p) => daysLeft(p.date) >= 0); draw();
   });
   return slot;
 }
 function plans(watch, listen) {
   const seen = new Map(), slot = h('div', { cls: 'stack' });
+  let term = [], termNote = '';
+  const loadTerm = () => { const g = pickClass.grade; termPlans(g).then((a) => [a, ''], (e) => { console.warn(e); return [[], '학사일정을 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.']; }).then(([a, note]) => { if (g === pickClass.grade) { term = a; termNote = note; draw(); } }); };
   const mine = (p) => can('staff') || (can('leader') && p.key !== 'all');
   const editPlan = (p) => { const id = p?.id ?? newId(), key = classKey();
     formBox(p ? '✏️ 일정 고치기' : `🗓️ ${G()} ${C()} 일정 쓰기`, [field('종류', 'kind', { options: Object.keys(KINDS), value: p?.kind }), field('날짜', 'date', { type: 'date', max: '2099-12-31', value: p?.date ?? today() }), field('제목', 'title', { maxlength: 60, value: p?.title, wide: true, placeholder: '수학 익힘책 32쪽' }),
@@ -131,9 +144,10 @@ function plans(watch, listen) {
     const all = seen.get(classKey());
     if (!all) return slot.replaceChildren(empty('불러오는 중…'));
     const next = all.filter((p) => daysLeft(p.date) >= 0), past = all.filter((p) => daysLeft(p.date) < 0).reverse();
-    slot.replaceChildren(card('🗓️ 다가오는 일정', next.length ? next.map(one) : empty('다가오는 일정이 없어요.')), ...(past.length ? [h('details', { cls: 'card' }, h('summary', {}, `지난 일정 ${past.length}개`), past.map(one))] : []));
+    const rows = [...next.map((p) => [p.date, () => one(p)]), ...term.map((p) => [p.date < today() ? today() : p.date, () => h('div', { cls: 'notice' }, termRow(p))])].sort(([a], [b]) => a.localeCompare(b));
+    slot.replaceChildren(card('🗓️ 다가오는 일정', rows.length ? rows.map(([, row]) => row()) : empty('다가오는 일정이 없어요.'), termNote && empty(termNote)), ...(past.length ? [h('details', { cls: 'card' }, h('summary', {}, `지난 일정 ${past.length}개`), past.map(one))] : []));
   };
-  const open = () => { const key = classKey(); draw(); if (!seen.has(key)) { seen.set(key, null); listenPlans(listen, key, (a) => { seen.set(key, a); if (key === classKey()) draw(); }); } };
+  const open = () => { const key = classKey(); term = []; loadTerm(); draw(); if (!seen.has(key)) { seen.set(key, null); listenPlans(listen, key, (a) => { seen.set(key, a); if (key === classKey()) draw(); }); } };
   const picker = classPicker(open, !anyClass()); open();
   return [h('div', { cls: 'row between' }, picker, can('leader') && btn('🗓️ 일정 쓰기', () => editPlan(), { cls: 'primary' })), slot];
 }
@@ -168,6 +182,21 @@ function timetable(watch, listen) {
     return [id, d.subject ? { id, schoolId: state.profile.schoolId, grade: pickClass.grade, classNum: pickClass.cls, dayOfWeek: day, period, subject: d.subject, teacherName: d.teacherName || '', classroom: d.classroom || '' } : null]; };
   const edit = (day, period, t = {}) => formBox(`✏️ ${day}요일 ${period}교시 과목 수정`, [field('과목 (비우면 지워요)', 'subject', { required: false, maxlength: 20, value: t.subject, wide: true }), field('선생님 (선택)', 'teacherName', { required: false, maxlength: 20, value: t.teacherName }), field('교실 (선택)', 'classroom', { required: false, maxlength: 20, value: t.classroom })],
     '저장', (d) => { const [id, v] = entry(day, period, d); return set(col('timetables', id), v); }, { done: '시간표를 저장했어요.' });
+  // 과목이 같은 칸의 선생님과 교실은 남기고, 나이스에 과목이 없는 칸은 건드리지 않습니다. 앱의 importTimetable 과 같습니다.
+  const fetchWeek = async () => {
+    if (!rows) throw new Error('시간표를 불러오는 중이에요. 잠시 뒤 다시 눌러 주세요.');
+    const { grade, cls } = pickClass, r = await schoolWeek(state.school, grade, cls);
+    if (!r.week) throw new Error(`교육청에 올라온 ${grade}학년 ${cls}반 시간표가 없어요.`);
+    if (grade !== pickClass.grade || cls !== pickClass.cls) return;
+    const now = Object.fromEntries(rows.filter((t) => t.grade === grade && t.classNum === cls).map((t) => [`${t.dayOfWeek}${t.period}`, t.subject]));
+    const cells = DAYS.flatMap((d) => r.week[d].map((subject, i) => [d, i + 1, subject])).filter(([d, p, subject]) => subject && subject !== now[d + p]);
+    if (!cells.length) return toast('이미 학교 시간표와 같아요.');
+    const up = Object.fromEntries(cells.map(([d, p, subject]) => entry(d, p, { subject })));
+    formBox(`🏫 ${grade}학년 ${cls}반 학교 시간표`, [h('p', { cls: 'muted wide' }, `${r.from} ~ ${r.to}에 가장 자주 한 수업이에요.`),
+      ...DAYS.map((d) => h('p', { cls: 'wide' }, h('strong', {}, `${d} `), r.week[d].some(Boolean) ? r.week[d].map((s, i) => s && h('span', { cls: 'lesson' }, `${i + 1}.${s}`)) : '없음')),
+      h('p', { cls: 'muted wide' }, `${cells.length}칸이 바뀌어요. 바뀌는 칸의 선생님과 교실은 지워져요. 선택과목처럼 나이스에 과목이 하나로 정해지지 않은 칸은 그대로 둬요.`)],
+    '넣기', () => update(col('timetables'), up), { done: '학교 시간표를 넣었어요.' });
+  };
   // 연결은 한 번만 만들고, 반을 바꾸면 받아 둔 자료로 화면만 다시 그립니다.
   const draw = () => {
     if (!rows) return slot.replaceChildren(empty('불러오는 중…'));
@@ -180,7 +209,7 @@ function timetable(watch, listen) {
   const picker = classPicker(draw); draw();
   listen(col('timetables'), (s) => { rows = list(s); draw(); });
   return card('📅 학급 시간표 센터', picker, can('leader') && h('div', { cls: 'row between' }, empty('💡 칸을 누르면 과목, 선생님, 교실을 고칠 수 있어요.'),
-    btn('표준 시간표 넣기', () => update(col('timetables'), Object.fromEntries(DAYS.flatMap((d) => BASIC[d].split(' ').map((x, i) => entry(d, i + 1, { subject: x }))))), { cls: 'small', yes: '넣기', ask: '고른 반의 시간표를 예시 시간표로 모두 바꿀까요?\n\n지금 적힌 과목은 사라져요.', done: '표준 시간표를 넣었어요.' })), slot);
+    state.school.neisCode ? btn('🏫 학교 시간표', fetchWeek, { cls: 'small' }) : btn('표준 시간표 넣기', () => update(col('timetables'), Object.fromEntries(DAYS.flatMap((d) => BASIC[d].split(' ').map((x, i) => entry(d, i + 1, { subject: x }))))), { cls: 'small', yes: '넣기', ask: '고른 반의 시간표를 예시 시간표로 모두 바꿀까요?\n\n지금 적힌 과목은 사라져요.', done: '표준 시간표를 넣었어요.' })), slot);
 }
 
 /* ---------- 대여 ---------- */
