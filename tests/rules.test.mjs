@@ -14,8 +14,8 @@ beforeEach(async () => {
   await env.clearDatabase();
   await env.withSecurityRulesDisabled((c) => set(ref(c.database()), {
     users: { t: user('t', 'teacher'), f: user('f', 'staff'), l: user('l', 'leader'), s: user('s', 'student'), s2: user('s2', 'student'), x: user('x', 'teacher', 'B') },
-    schools: { A: { schoolId: 'A', name: '가', inviteCode: 'AAAAAAAA', ownerUid: 't' }, B: { schoolId: 'B', name: '나', inviteCode: 'BBBBBBBB', ownerUid: 'x' } },
-    invite_codes: { AAAAAAAA: { inviteCode: 'AAAAAAAA', schoolId: 'A' } },
+    schools: { A: { schoolId: 'A', name: '가', ownerUid: 't' }, B: { schoolId: 'B', name: '나', ownerUid: 'x' } },
+    invite_codes: { AAAAAAAA: { inviteCode: 'AAAAAAAA', schoolId: 'A' }, BBBBBBBB: { inviteCode: 'BBBBBBBB', schoolId: 'B' } },
     votes: { A: { 1: vote } },
     suggestions: { A: { 5: { schoolId: 'A', content: 'c', status: '접수대기', comment: '' } } }, suggestion_authors: { A: { s: { 5: true } } },
     questions: { A: { 7: { schoolId: 'A', authorUid: 's', isPublic: true, title: 't' } } }, clean_zones: { A: { 8: { schoolId: 'A', zone: 'z', doneDate: '' } } },
@@ -43,7 +43,8 @@ test('가입에는 맞는 초대 코드가 필요하고 코드 목록은 볼 수
 test('학교를 만든 사람만 그 학교의 교사가 된다', async () => {
   const d = as('n');
   await no(set(ref(d, 'invite_codes/ZZZZZZZZ'), { inviteCode: 'ZZZZZZZZ', schoolId: 'A' }));
-  await ok(set(ref(d, 'schools/C'), { schoolId: 'C', name: '다', inviteCode: 'CCCCCCCC', ownerUid: 'n' }));
+  await no(set(ref(d, 'schools/C'), { schoolId: 'C', name: '다', inviteCode: 'CCCCCCCC', ownerUid: 'n' })); // 구성원 모두가 읽는 곳에는 코드를 두지 않습니다.
+  await ok(set(ref(d, 'schools/C'), { schoolId: 'C', name: '다', ownerUid: 'n' }));
   await ok(set(ref(d, 'invite_codes/CCCCCCCC'), { inviteCode: 'CCCCCCCC', schoolId: 'C' }));
   await ok(set(ref(d, 'users/n'), user('n', 'teacher', 'C')));
 });
@@ -64,7 +65,7 @@ test('투표는 한 번, 한 표만 된다', async () => {
   await no(set(ref(as('s'), 'votes/A/1/tally/o0'), 1)); await no(set(ref(as('s'), 'votes/A/1/voters/s'), true));
   await no(update(ref(as('s'), 'votes/A/1'), { 'tally/o0': 1, total: 1, 'voters/s2': true }));
   await ok(ballot('s')); await no(ballot('s')); await ok(ballot('s2'));
-  await no(set(ref(as('s'), 'votes/A/1/status'), 'closed')); await ok(set(ref(as('l'), 'votes/A/1/status'), 'closed')); await no(ballot('l'));
+  await no(set(ref(as('s'), 'votes/A/1/status'), 'closed')); await no(set(ref(as('l'), 'votes/A/1/status'), 'closed')); await ok(set(ref(as('f'), 'votes/A/1/status'), 'closed')); await no(ballot('l'));
 });
 test('건의는 쓴 사람과 교사만 읽고, 교사도 작성자를 알 수 없다', async () => {
   await ok(get(ref(as('s'), 'suggestions/A/5'))); await no(get(ref(as('s2'), 'suggestions/A/5'))); await no(get(ref(as('l'), 'suggestions/A')));
@@ -107,7 +108,7 @@ test('오답노트는 본인과 교사만 읽고 본인만 쓴다', async () => 
   const w = { schoolId: 'A', studentUid: 's', problemTitle: 'p' }, mine = (uid, of) => query(ref(as(uid), 'wrong_answers/A'), orderByChild('studentUid'), equalTo(of));
   await ok(set(ref(as('s'), 'wrong_answers/A/1'), w)); await no(set(ref(as('s2'), 'wrong_answers/A/2'), w)); await no(remove(ref(as('s2'), 'wrong_answers/A/1')));
   await ok(get(mine('s', 's'))); await no(get(mine('s2', 's'))); await no(get(ref(as('s'), 'wrong_answers/A'))); await no(get(ref(as('t'), 'wrong_answers/A'))); await no(get(mine('t', 's')));
-  await ok(update(ref(as('s')), { 'users/s': null, 'wrong_answers/A/1': null })); // 탈퇴할 때 함께 지운다.
+  await ok(update(ref(as('s')), { 'users/s': null, 'class_locks/A/s': '1-1', 'wrong_answers/A/1': null })); // 탈퇴할 때 함께 지운다.
 });
 const rent = (uid, id, n = 1, item = '우산') => update(ref(as(uid)), { [`rentals/A/${id}`]: { schoolId: 'A', item, status: '대여중' }, [`item_stocks/A/A-${item}/rented`]: increment(n) });
 const giveBack = (uid, id, n = -1) => update(ref(as(uid)), { [`rentals/A/${id}/status`]: '반납완료', 'item_stocks/A/A-우산/rented': increment(n) });
@@ -121,14 +122,14 @@ test('재고보다 많이 빌려줄 수 없다', async () => {
 test('반납하면 재고가 돌아오고, 빌려준 수보다 재고를 줄이거나 지울 수 없다', async () => {
   await ok(stock(2)); await ok(rent('l', 1)); await ok(rent('l', 2)); await no(rent('l', 3)); await no(stock(1)); await no(remove(ref(as('l'), 'item_stocks/A/A-우산')));
   await no(set(ref(as('l'), 'rentals/A/1/status'), '반납완료')); await ok(giveBack('l', 1)); await no(giveBack('l', 1)); await ok(rent('l', 3)); await ok(stock(5));
-  await ok(update(ref(as('l')), { 'rentals/A/1': null, 'rentals/A/2': null, 'rentals/A/3': null, 'item_stocks/A/A-우산/rented': 0 })); await ok(remove(ref(as('l'), 'item_stocks/A/A-우산')));
+  await ok(update(ref(as('f')), { 'rentals/A/1': null, 'rentals/A/2': null, 'rentals/A/3': null, 'item_stocks/A/A-우산/rented': 0 })); await ok(remove(ref(as('l'), 'item_stocks/A/A-우산')));
 });
 test('빌려준 기록은 재고와 함께만 지울 수 있다', async () => {
-  const del = (n, ...ids) => update(ref(as('l')), { ...Object.fromEntries(ids.map((x) => [`rentals/A/${x}`, null])), ...(n == null ? {} : { 'item_stocks/A/A-우산/rented': n }) });
+  const del = (n, ...ids) => update(ref(as('f')), { ...Object.fromEntries(ids.map((x) => [`rentals/A/${x}`, null])), ...(n == null ? {} : { 'item_stocks/A/A-우산/rented': n }) });
   await ok(stock(3)); for (const x of [1, 2, 3]) await ok(rent('l', x));
-  await no(remove(ref(as('l'), 'rentals/A/1'))); await no(remove(ref(as('l'), 'rentals/A'))); await no(del(null, 1, 2, 3)); await no(del(0, 1)); await no(del(3, 1));
+  await no(remove(ref(as('f'), 'rentals/A/1'))); await no(remove(ref(as('f'), 'rentals/A'))); await no(del(null, 1, 2, 3)); await no(del(0, 1)); await no(del(3, 1));
   await no(update(ref(as('s')), { 'rentals/A/1': null, 'item_stocks/A/A-우산/rented': increment(-1) }));
-  await ok(del(increment(-1), 1)); await ok(giveBack('l', 2)); await ok(remove(ref(as('l'), 'rentals/A/2')));
+  await ok(del(increment(-1), 1)); await ok(giveBack('l', 2)); await no(remove(ref(as('l'), 'rentals/A/2'))); await ok(remove(ref(as('f'), 'rentals/A/2')));
   await ok(rent('l', 4)); await ok(del(0, 3, 4)); await ok(rent('l', 5));
 });
 test('명단과 이전 명단은 반장부터 그 학교 안에서만 다룬다', async () => {
@@ -137,7 +138,7 @@ test('명단과 이전 명단은 반장부터 그 학교 안에서만 다룬다'
   await ok(get(at('l'))); await no(get(at('s'))); await no(get(at('x'))); await no(set(at('s'), old)); await no(set(at('x'), old)); await no(set(at('l'), { ...old, names: 3 }));
 });
 test('우리 반 투표는 그 반만 참여한다', async () => {
-  await ok(set(ref(as('l'), 'votes/A/1'), null)); await ok(set(ref(as('l'), 'votes/A/1'), { ...vote, scope: 'class', grade: '1', classNum: '2' }));
+  await ok(set(ref(as('f'), 'votes/A/1'), null)); await ok(set(ref(as('f'), 'votes/A/1'), { ...vote, scope: 'class', grade: '1', classNum: '2' }));
   await no(ballot('s')); await no(update(ref(as('s'), 'users/s'), { classNum: '2' })); await ok(update(ref(as('t'), 'users/s'), { classNum: '2' })); await ok(ballot('s'));
 });
 test('반장은 자기 반의 명단, 출석, 교복 점검만 보고 고친다', async () => {
@@ -165,11 +166,68 @@ test('학년과 반은 교사만 바꾼다', async () => {
   await ok(update(ref(as('t'), 'users/s'), { grade: '3', classNum: '4' })); await ok(update(ref(as('t'), 'users/t'), { grade: '2' })); await no(update(ref(as('x'), 'users/s'), { grade: '1' }));
 });
 test('초대 코드를 새로 만들면 옛 코드로는 가입할 수 없다', async () => {
-  const change = (uid, code, old) => update(ref(as(uid)), { 'schools/A/inviteCode': code, [`invite_codes/${code}`]: { inviteCode: code, schoolId: 'A' }, [`invite_codes/${old}`]: null });
+  const change = (uid, code, old) => update(ref(as(uid)), { [`invite_codes/${code}`]: { inviteCode: code, schoolId: 'A' }, [`invite_codes/${old}`]: null });
   const join = (code) => set(ref(as('n'), 'users/n'), user('n', 'student', 'A', { joinCode: code }));
   for (const uid of ['s', 'l', 'f', 'x']) await no(change(uid, 'NEWCODE2', 'AAAAAAAA'));
   await no(remove(ref(as('x'), 'invite_codes/AAAAAAAA'))); await ok(change('t', 'NEWCODE2', 'AAAAAAAA'));
   await no(join('AAAAAAAA')); await ok(join('NEWCODE2'));
+});
+test('초대 코드는 그 학교 교사만 찾아본다', async () => {
+  const find = (uid, school) => get(query(ref(as(uid), 'invite_codes'), orderByChild('schoolId'), equalTo(school)));
+  if (Object.keys((await ok(find('t', 'A'))).val()).join() !== 'AAAAAAAA') throw new Error('우리 학교 코드만 나와야 한다');
+  await no(find('t', 'B')); for (const uid of ['s', 'l', 'f', 'n']) await no(find(uid, 'A'));
+  await no(set(ref(as('t'), 'schools/A/inviteCode'), 'AAAAAAAA'));
+});
+test('학교를 떠났다 돌아와도 다른 반이 될 수 없다', async () => {
+  const back = (uid, more = {}) => set(ref(as(uid), `users/${uid}`), user(uid, 'student', 'A', { joinCode: 'AAAAAAAA', ...more }));
+  const leave = (uid, lock) => update(ref(as(uid)), { [`users/${uid}`]: null, [`class_locks/A/${uid}`]: lock });
+  for (const uid of ['s', 'l', 'f']) {
+    await no(remove(ref(as(uid), `users/${uid}`))); await no(leave(uid, '1-2')); await no(leave(uid, null));
+    await no(set(ref(as(uid), `class_locks/A/${uid}`), '1-1')); await ok(leave(uid, '1-1'));
+    await no(remove(ref(as(uid), `class_locks/A/${uid}`))); await no(set(ref(as(uid), `class_locks/A/${uid}`), '1-2'));
+    await no(back(uid, { classNum: '2' })); await no(back(uid, { grade: '2' })); await ok(back(uid));
+  }
+  // 다른 학교에 다녀오는 길도 막습니다.
+  const move = (more) => update(ref(as('s2')), { 'users/s2': user('s2', 'student', 'B', { classNum: '5', joinCode: 'BBBBBBBB' }), ...more });
+  await no(move({})); await no(move({ 'class_locks/A/s2': '1-5' })); await ok(move({ 'class_locks/A/s2': '1-1' }));
+  const home = (c) => update(ref(as('s2')), { 'users/s2': user('s2', 'student', 'A', { classNum: c, joinCode: 'AAAAAAAA' }), 'class_locks/B/s2': '1-5' });
+  await no(home('2')); await ok(home('1'));
+  // 직접 학교를 만들어 다녀오는 길도 같습니다.
+  await ok(set(ref(as('s2'), 'schools/D'), { schoolId: 'D', name: '라', ownerUid: 's2' })); await ok(set(ref(as('s2'), 'users/s2'), user('s2', 'teacher', 'D')));
+  await no(set(ref(as('s2'), 'users/s2'), user('s2', 'student', 'A', { classNum: '2', joinCode: 'AAAAAAAA' }))); await ok(set(ref(as('s2'), 'users/s2'), user('s2', 'student', 'A', { joinCode: 'AAAAAAAA' })));
+  await ok(get(ref(as('s2'), 'class_locks/A/s2'))); await no(get(ref(as('s'), 'class_locks/A/s2')));
+  // 교사가 바꿔 준 반은 그대로 바뀌고, 교사는 기록 없이 떠날 수 있습니다.
+  await ok(update(ref(as('t'), 'users/s'), { classNum: '3' })); await ok(leave('s', '1-3')); await ok(back('s', { classNum: '3' })); await ok(remove(ref(as('t'), 'users/t')));
+});
+test('학교를 만든 사람을 내보내면 그 교사가 학교를 이어받는다', async () => {
+  const own = (uid, to) => set(ref(as(uid), 'schools/A/ownerUid'), to), again = () => set(ref(as('t'), 'users/t'), user('t', 'teacher', 'A'));
+  await ok(update(ref(as('t'), 'users/f'), { role: 'teacher' }));
+  await no(own('f', 'f')); await no(own('t', 'f')); await no(own('s', 's')); await no(own('x', 'x'));
+  await no(update(ref(as('f')), { 'users/t/role': 'student', 'schools/A/ownerUid': 's' }));
+  await ok(update(ref(as('f')), { 'users/t/role': 'student', 'schools/A/ownerUid': 'f' })); await no(update(ref(as('t'), 'users/t'), { role: 'teacher' }));
+  await ok(update(ref(as('f')), { 'users/t': null })); await no(again()); await no(own('t', 't'));
+});
+test('역할이 내려간 주인을 다시 교사로 올릴 수 있다', async () => {
+  await ok(update(ref(as('t'), 'users/f'), { role: 'teacher' })); await ok(update(ref(as('f'), 'users/t'), { role: 'student' }));
+  await no(update(ref(as('f')), { 'users/t/role': 'teacher', 'schools/A/ownerUid': 'f' })); await ok(update(ref(as('f')), { 'users/t/role': 'teacher' }));
+});
+test('예전 초대 코드 칸이 남아 있는 학교도 이름과 주인을 바꿀 수 있다', async () => {
+  await env.withSecurityRulesDisabled((c) => set(ref(c.database(), 'schools/A/inviteCode'), 'AAAAAAAA')); await ok(update(ref(as('t'), 'users/f'), { role: 'teacher' }));
+  await ok(update(ref(as('t'), 'schools/A'), { neisOffice: 'B10', neisCode: '7010062' }));
+  await ok(update(ref(as('f')), { 'users/t/role': 'student', 'schools/A/ownerUid': 'f' }));
+});
+test('이미 떠난 주인의 자리도 교사가 이어받는다', async () => {
+  await ok(update(ref(as('t'), 'users/f'), { role: 'teacher' })); await ok(remove(ref(as('f'), 'users/t')));
+  await no(set(ref(as('l'), 'schools/A/ownerUid'), 'l')); await ok(set(ref(as('f'), 'schools/A/ownerUid'), 'f')); await no(set(ref(as('t'), 'users/t'), user('t', 'teacher', 'A')));
+});
+test('반장은 자기 반의 시간표와 투표만 바꾼다', async () => {
+  const id = (c) => `A-1-${c}-월-1`, cell = (c) => ({ id: id(c), schoolId: 'A', grade: '1', classNum: c, dayOfWeek: '월', period: 1, subject: '국어' }), at = (uid, c) => ref(as(uid), `timetables/A/${id(c)}`);
+  await ok(set(at('l', '1'), cell('1'))); await ok(set(at('f', '2'), cell('2'))); await ok(set(at('t', '11'), cell('11'))); await no(set(at('s', '1'), cell('1')));
+  for (const c of ['2', '11']) { await no(set(at('l', c), cell(c))); await no(set(at('l', c), cell('1'))); await no(remove(at('l', c))); }
+  await no(set(at('l', '1'), cell('2'))); await ok(remove(at('l', '1')));
+  const v = (n) => ({ ...vote, scope: 'class', grade: '1', classNum: n }), box = (uid, k) => ref(as(uid), `votes/A/${k}`);
+  await no(remove(box('l', 1))); await no(set(box('l', 2), vote)); await no(set(box('l', 2), v('2'))); await ok(set(box('l', 2), v('1'))); await ok(set(box('f', 3), v('2')));
+  await no(set(ref(as('l'), 'votes/A/3/status'), 'closed')); await no(remove(box('l', 3))); await ok(set(ref(as('l'), 'votes/A/2/status'), 'closed')); await ok(remove(box('l', 2))); await ok(remove(box('f', 3)));
 });
 test('자리 배치는 그 반이 보고, 반장은 자기 반만 저장한다', async () => {
   const at = (uid, k = '1학년-1반') => ref(as(uid), `seats/A/${k}`), v = { schoolId: 'A', names: '가\n나', cols: 5, savedAt: 1 }, two = '1학년-2반';
@@ -206,7 +264,7 @@ test('내 기록은 교사가 확인해 준 것만 본다', async () => {
   // 번호나 이름을 바꿔도 볼 수 있는 기록은 그대로다.
   await ok(update(ref(as('s'), 'users/s'), { num: '8', displayName: '나' })); await no(get(mine('s', 'merit_logs', '1학년-1반-8-가'))); await ok(get(mine('s', 'merit_logs')));
   await no(set(acc('s'), '1학년-1반-8-가')); await ok(remove(acc('t'))); await no(get(mine('s', 'merit_logs')));
-  await ok(set(acc('t'), key)); await ok(update(ref(as('s')), { 'users/s': null, 'record_access/A/s': null }));
+  await ok(set(acc('t'), key)); await ok(update(ref(as('s')), { 'users/s': null, 'class_locks/A/s': '1-1', 'record_access/A/s': null }));
   await ok(set(acc('t', 's2'), key)); await ok(update(ref(as('t')), { 'users/s2': null, 'record_access/A/s2': null }));
 });
 test('상벌점은 교사만, 학급비는 학생회부터 고치고, 지워진 기록은 되살아나지 않는다', async () => {
@@ -236,7 +294,7 @@ test('알림은 글 하나에 한 번만 보낸다', async () => {
   await no(set(log('s', 1), true)); await no(set(log('t', 3, 'f'), true)); await no(set(log('t', 3, 't', 'B'), true)); await no(set(log('t', 3), 'x')); await no(set(log('t', 'x'), true)); await no(set(log('t'), 3));
   // 회원 정보와 함께일 때만 지운다. 따로 지우면 같은 글을 다시 알릴 수 있기 때문이다.
   await no(remove(log('t'))); await no(remove(log('t', null, 'f')));
-  await ok(update(ref(as('l')), { 'users/l': null, 'push_log/A/l': null })); await ok(update(ref(as('t')), { 'users/f': null, 'record_access/A/f': null, 'push_log/A/f': null }));
+  await ok(update(ref(as('l')), { 'users/l': null, 'class_locks/A/l': '1-1', 'push_log/A/l': null })); await ok(update(ref(as('t')), { 'users/f': null, 'record_access/A/f': null, 'push_log/A/f': null }));
 });
 const G = { id: 1766570000001, schoolId: 'A', title: 'g', ownerUid: 's', membersData: 's' }, gid = String(G.id), work = { schoolId: 'A', gid, projectId: G.id, taskName: 't', status: '대기' };
 test('모둠 자료는 만든 사람, 승인된 모둠원, 교사만 바꾼다', async () => {

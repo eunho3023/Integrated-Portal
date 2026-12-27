@@ -87,7 +87,7 @@ fun TimetableScreen(viewModel: MainViewModel) {
                         )
                     }
 
-                    if (viewModel.isLeaderUp() && viewModel.isNeisSchool) Button(
+                    if (viewModel.canEditTimetable() && viewModel.isNeisSchool) Button(
                         onClick = { viewModel.fetchSchoolWeek() },
                         enabled = !viewModel.isWeekLoading,
                         colors = ButtonDefaults.buttonColors(containerColor = NeonCyan.copy(alpha = 0.15f), contentColor = NeonCyan),
@@ -95,7 +95,7 @@ fun TimetableScreen(viewModel: MainViewModel) {
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(if (viewModel.isWeekLoading) "가져오는 중…" else "🏫 학교 시간표", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    } else if (viewModel.isLeaderUp()) Button(
+                    } else if (viewModel.canEditTimetable()) Button(
                         onClick = askBeforeClear("${grade}학년 ${classNum}반에 지금 적힌 과목이 예시 시간표로 바뀌어요.", "표준 시간표를 넣을까요?", "넣기") { viewModel.seedDefaultTimetableForClass() },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonCyan.copy(alpha = 0.15f), contentColor = NeonCyan),
                         shape = RoundedCornerShape(8.dp),
@@ -120,7 +120,7 @@ fun TimetableScreen(viewModel: MainViewModel) {
                 }
 
                 Text(
-                    text = if (viewModel.isLeaderUp()) "💡 칸을 누르면 과목, 선생님, 교실을 고칠 수 있어요. 과목을 비우면 지워요." else "💡 시간표는 반장·실장 이상이 고칠 수 있어요.",
+                    text = if (viewModel.canEditTimetable()) "💡 칸을 누르면 과목, 선생님, 교실을 고칠 수 있어요. 과목을 비우면 지워요." else "💡 시간표는 우리 반 반장·실장과 학생회, 선생님이 고칠 수 있어요.",
                     color = SpaceTextSoft,
                     fontSize = 11.5.sp
                 )
@@ -208,7 +208,7 @@ fun TimetableScreen(viewModel: MainViewModel) {
                                         else BorderGlow.copy(alpha = 0.1f),
                                         RoundedCornerShape(6.dp)
                                     )
-                                    .clickable(enabled = viewModel.isLeaderUp()) {
+                                    .clickable(enabled = viewModel.canEditTimetable()) {
                                         selectedDay = day
                                         selectedPeriod = period
                                         editSubject = entry?.subject ?: ""
@@ -242,7 +242,7 @@ fun TimetableScreen(viewModel: MainViewModel) {
                                             )
                                         }
                                     }
-                                } else if (viewModel.isLeaderUp()) {
+                                } else if (viewModel.canEditTimetable()) {
                                     Icon(
                                         Icons.Default.Add,
                                         contentDescription = "Add subject",

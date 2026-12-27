@@ -432,7 +432,7 @@ fun RentalScreen(
                     }
 
                     // Reset Data
-                    Button(
+                    if (viewModel.isStaffUp()) Button(
                         onClick = askBeforeClear("우리 학교의 대여 기록을 모두 지우고, 빌려준 개수도 0으로 되돌려요.") { viewModel.clearRentals() },
                         colors = ButtonDefaults.buttonColors(containerColor = NeonRed.copy(alpha = 0.15f), contentColor = NeonRed),
                         shape = RoundedCornerShape(8.dp),
@@ -607,6 +607,8 @@ fun RentalScreen(
     // MODAL DIALOGS
     // -------------------------------------------------------------
     if (showAddItemDialog) {
+        // 안내 문구가 창에 가리지 않게 창을 닫습니다. 칸은 저장이 끝난 뒤에만 비워, 실패하면 다시 열었을 때 적은 것이 남습니다.
+        val addItem = { qty: Int -> val name = newItemName.trim(); showAddItemDialog = false; viewModel.addStockItem(name, qty) { rentItem = name; newItemName = ""; newItemQty = "5" } }
         AlertDialog(
             onDismissRequest = { showAddItemDialog = false },
             title = { Text("🎒 새 물품 등록", color = SpaceText, fontWeight = FontWeight.Bold) },
@@ -628,15 +630,11 @@ fun RentalScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = {
                             val qty = newItemQty.toIntOrNull() ?: 0
-                            if (newItemName.isEmpty() || qty <= 0) {
+                            if (newItemName.isBlank() || qty <= 0) {
                                 viewModel.showToast("물품 정보가 바르지 않습니다.")
                                 return@KeyboardActions
                             }
-                            viewModel.addStockItem(newItemName, qty)
-                            rentItem = newItemName
-                            viewModel.showToast("🎒 '$newItemName' 물품이 추가되었습니다!")
-                            newItemName = ""
-                            newItemQty = "5"
+                            addItem(qty)
                         }),
                         colors = TextFieldDefaults.colors(focusedContainerColor = PanelSolid, unfocusedContainerColor = PanelSolid, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText)
                     )
@@ -645,15 +643,11 @@ fun RentalScreen(
             confirmButton = {
                 TextButton(onClick = {
                     val qty = newItemQty.toIntOrNull() ?: 0
-                    if (newItemName.isEmpty() || qty <= 0) {
+                    if (newItemName.isBlank() || qty <= 0) {
                         viewModel.showToast("물품 정보가 바르지 않습니다.")
                         return@TextButton
                     }
-                    viewModel.addStockItem(newItemName, qty)
-                    rentItem = newItemName
-                    viewModel.showToast("🎒 '$newItemName' 물품이 추가되었습니다!")
-                    newItemName = ""
-                    newItemQty = "5"
+                    addItem(qty)
                 }) {
                     Text("추가", color = NeonCyan, fontWeight = FontWeight.Bold)
                 }

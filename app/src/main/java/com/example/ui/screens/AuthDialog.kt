@@ -222,7 +222,6 @@ private val roleNames = listOf("student" to "학생", "leader" to "반장·실�
 @Composable
 fun SchoolManageCard(viewModel: MainViewModel) {
     val context = LocalContext.current
-    val school = viewModel.currentSchool
     val members by viewModel.allUsers.collectAsState()
     var open by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<UserEntity?>(null) }
@@ -238,10 +237,10 @@ fun SchoolManageCard(viewModel: MainViewModel) {
         Text("👩‍🏫 학교 관리", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("초대 코드 ", color = SpaceTextSoft, fontSize = 13.sp)
-            Text(school?.inviteCode.orEmpty(), color = SpaceText, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+            Text(viewModel.inviteCode, color = SpaceText, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
             TextButton(onClick = {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("초대 코드", school?.inviteCode.orEmpty()))
+                clipboard.setPrimaryClip(ClipData.newPlainText("초대 코드", viewModel.inviteCode))
                 viewModel.showToast("📋 초대 코드를 복사했습니다.")
             }) { Text("복사", color = NeonCyan) }
         }

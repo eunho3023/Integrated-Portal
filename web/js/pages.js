@@ -2,7 +2,7 @@ import { auth, at, col, add, created, patch, drop, list, newId, state, can, ROLE
 import { query, orderByChild, equalTo, serverTimestamp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
 import { h, card, form, field, btn, tag, table, empty, num, won, ymd, run, toast, live, askBox, formBox, copyBtns, clockCard } from './ui.js';
 import { meals, schoolPlans, schoolWeek } from './neis.js';
-import { newInviteCode, removeMember } from './auth.js';
+import { inviteCodes, newInviteCode, removeMember, takeOver } from './auth.js';
 
 // 여러 기록을 한 번에 지웁니다. 되돌릴 수 없어 먼저 묻습니다.
 const clearBtn = (name, rows, what, more = () => ({})) => btn('전체초기화', async () => {
@@ -20,6 +20,7 @@ const DAYS = ['월', '화', '수', '목', '금'];
 const pickClass = { grade: null, cls: null };
 // 교사와 학생회는 모든 반을, 나머지는 자기 반만 다룹니다 (database.rules.json 과 같은 기준).
 const anyClass = () => can('staff');
+const myClass = (grade, cls) => grade === state.profile.grade && cls === state.profile.classNum;
 function classPicker(onchange, ownOnly) {
   if (ownOnly) { pickClass.grade = state.profile.grade || '1'; pickClass.cls = state.profile.classNum || '1'; return h('div', { cls: 'row' }, tag(`${G()} ${C()}`)); }
   pickClass.grade ??= state.profile.grade || '1'; pickClass.cls ??= state.profile.classNum || '1';
@@ -155,8 +156,8 @@ const home = (watch, listen) => [
   noticeHome(listen),
   clockCard(),
   planHome(listen),
-  can('teacher') && h('div', { cls: 'a-amber' }, card('👩‍🏫 학교 관리 · 초대 코드', h('div', { cls: 'row between' }, h('span', { cls: 'big' }, state.school.inviteCode),
-    btn('코드 복사', () => navigator.clipboard.writeText(state.school.inviteCode), { done: '복사했어요.' })), empty('학생에게 이 코드를 알려 주세요. 가입한 뒤 구성원 메뉴에서 역할을 바꿀 수 있어요.'),
+  can('teacher') && h('div', { cls: 'a-amber' }, card('👩‍🏫 학교 관리 · 초대 코드', watch(inviteCodes(), (s) => { const code = list(s)[0]?.id; return code ? h('div', { cls: 'row between' }, h('span', { cls: 'big' }, code),
+    btn('코드 복사', () => navigator.clipboard.writeText(code), { done: '복사했어요.' })) : empty('초대 코드가 없어요. 아래에서 새로 만들어 주세요.'); }), empty('학생에게 이 코드를 알려 주세요. 가입한 뒤 구성원 메뉴에서 역할을 바꿀 수 있어요.'),
     h('div', {}, btn('새 코드 만들기', newInviteCode, { cls: 'small', yes: '새로 만들기', ask: '초대 코드를 새로 만들까요?\n\n지금 코드로는 더 이상 가입할 수 없어요. 이미 가입한 사람은 그대로예요.', done: '새 초대 코드를 만들었어요.' })))),
   h('div', { cls: 'a-cyan' }, card(`🏫 ${state.school.name}`, h('div', { cls: 'row between' }, h('strong', {}, `👤 ${state.profile.displayName}${can('teacher') ? ' 교사' : ` | ${student(state.profile.grade, state.profile.classNum, state.profile.num)}`}`),
     h('a', { cls: 'button a-green', href: `https://map.kakao.com/link/search/${encodeURIComponent(state.school.name)}`, target: '_blank', rel: 'noreferrer' }, '🗺️ 학교 위치 지도')))),
@@ -177,6 +178,7 @@ const home = (watch, listen) => [
 const BASIC = { 월: '국어 수학 영어 사회 과학 체육 자율', 화: '수학 영어 국어 역사 음악 미술 동아리', 수: '영어 국어 수학 과학 기술가정 체육 진로', 목: '사회 과학 국어 수학 영어 한문 자율', 금: '과학 사회 체육 국어 수학 영어 창체' };
 function timetable(watch, listen) {
   let rows = null;
+  const mayEdit = () => anyClass() || (can('leader') && myClass(pickClass.grade, pickClass.cls));
   const slot = h('div', { cls: 'stack' });
   const entry = (day, period, d) => { const id = `${state.profile.schoolId}-${pickClass.grade}-${pickClass.cls}-${day}-${period}`;
     return [id, d.subject ? { id, schoolId: state.profile.schoolId, grade: pickClass.grade, classNum: pickClass.cls, dayOfWeek: day, period, subject: d.subject, teacherName: d.teacherName || '', classroom: d.classroom || '' } : null]; };
@@ -199,17 +201,19 @@ function timetable(watch, listen) {
   };
   // 연결은 한 번만 만들고, 반을 바꾸면 받아 둔 자료로 화면만 다시 그립니다.
   const draw = () => {
+    tools.hidden = !mayEdit();
     if (!rows) return slot.replaceChildren(empty('불러오는 중…'));
     const map = Object.fromEntries(rows.filter((t) => t.grade === pickClass.grade && t.classNum === pickClass.cls).map((t) => [`${t.dayOfWeek}${t.period}`, t]));
-    const cell = (d, p) => { const t = map[d + p], body = t?.subject ? [h('strong', {}, t.subject), t.teacherName && h('div', { cls: 'muted' }, t.teacherName), t.classroom && h('div', { cls: 'muted' }, t.classroom)] : can('leader') ? '+' : '–';
-      return h('td', {}, can('leader') ? h('button', { type: 'button', cls: `cell${t?.subject ? ' on' : ''}`, 'aria-label': `${d}요일 ${p}교시 ${t?.subject || '비어 있음'} 수정`, onclick: () => edit(d, p, t) }, body) : body); };
+    const cell = (d, p) => { const t = map[d + p], body = t?.subject ? [h('strong', {}, t.subject), t.teacherName && h('div', { cls: 'muted' }, t.teacherName), t.classroom && h('div', { cls: 'muted' }, t.classroom)] : mayEdit() ? '+' : '–';
+      return h('td', {}, mayEdit() ? h('button', { type: 'button', cls: `cell${t?.subject ? ' on' : ''}`, 'aria-label': `${d}요일 ${p}교시 ${t?.subject || '비어 있음'} 수정`, onclick: () => edit(d, p, t) }, body) : body); };
     slot.replaceChildren(h('div', { cls: 'scroll' }, h('table', { cls: 'tt' }, h('thead', {}, h('tr', {}, h('th', {}, '교시'), DAYS.map((d) => h('th', {}, `${d}요일`)))),
       h('tbody', {}, [1, 2, 3, 4, 5, 6, 7].map((p) => h('tr', {}, h('th', {}, p), DAYS.map((d) => cell(d, p))))))));
   };
+  const tools = h('div', { cls: 'row between' }, empty('💡 칸을 누르면 과목, 선생님, 교실을 고칠 수 있어요.'),
+    state.school.neisCode ? btn('🏫 학교 시간표', fetchWeek, { cls: 'small' }) : btn('표준 시간표 넣기', () => update(col('timetables'), Object.fromEntries(DAYS.flatMap((d) => BASIC[d].split(' ').map((x, i) => entry(d, i + 1, { subject: x }))))), { cls: 'small', yes: '넣기', ask: '고른 반의 시간표를 예시 시간표로 모두 바꿀까요?\n\n지금 적힌 과목은 사라져요.', done: '표준 시간표를 넣었어요.' }));
   const picker = classPicker(draw); draw();
   listen(col('timetables'), (s) => { rows = list(s); draw(); });
-  return card('📅 학급 시간표 센터', picker, can('leader') && h('div', { cls: 'row between' }, empty('💡 칸을 누르면 과목, 선생님, 교실을 고칠 수 있어요.'),
-    state.school.neisCode ? btn('🏫 학교 시간표', fetchWeek, { cls: 'small' }) : btn('표준 시간표 넣기', () => update(col('timetables'), Object.fromEntries(DAYS.flatMap((d) => BASIC[d].split(' ').map((x, i) => entry(d, i + 1, { subject: x }))))), { cls: 'small', yes: '넣기', ask: '고른 반의 시간표를 예시 시간표로 모두 바꿀까요?\n\n지금 적힌 과목은 사라져요.', done: '표준 시간표를 넣었어요.' })), slot);
+  return card('📅 학급 시간표 센터', picker, tools, slot);
 }
 
 /* ---------- 대여 ---------- */
@@ -258,7 +262,7 @@ function rentals(watch, listen) {
     can('leader') && card('📋 대여 기록', h('div', { cls: 'row' }, h('input', { type: 'search', placeholder: '이름이나 물품 검색', 'aria-label': '검색', oninput: (e) => { word = e.target.value.trim(); draw(); } }),
       h('select', { 'aria-label': '상태', onchange: (e) => { only = e.target.value; draw(); } }, ['대여중', '반납완료', '전체'].map((x) => h('option', {}, x)))), rentBox,
       h('div', { cls: 'row' }, copyBtns('대여', () => [['학년', '반', '번호', '이름', '물품', '대여일', '반납예정일', '상태'], ...rents.map((r) => [r.grade, r.classNum, `${r.num}번`, r.name, r.item, r.rentDate, r.returnDate, r.status])]),
-        clearBtn('rentals', () => rents, '우리 학교의 대여 기록을 모두 지우고, 빌려준 개수를 0으로 되돌려요.', () => Object.fromEntries(stocks.map((s) => [`item_stocks/${state.profile.schoolId}/${s.id}/rented`, 0]))))),
+        anyClass() && clearBtn('rentals', () => rents, '우리 학교의 대여 기록을 모두 지우고, 빌려준 개수를 0으로 되돌려요.', () => Object.fromEntries(stocks.map((s) => [`item_stocks/${state.profile.schoolId}/${s.id}/rented`, 0]))))),
   ];
 }
 
@@ -286,7 +290,7 @@ const meritRows = (logs) => [['날짜', '학년', '반', '번호', '이름', '�
 const fundRows = (a) => { let left = 0; return [['날짜', '항목', '수입', '지출', '잔액', '메모'], ...oldest(a).map((x) => { const n = Number(x.amount), out = x.type === '지출'; left += out ? -n : n; return [x.date, x.title, out ? '' : n, out ? n : '', left, x.memo]; })]; };
 const checkPage = (name, states) => (watch, listen) => {
   const uniform = name === 'uniform_checks';
-  let roster = null, backups = [], checks = [], date = today();
+  let roster = null, backups = [], checks = null, date = today();
   const inClass = (r) => r.grade === G() && r.classNum === C();
   const box = h('div', { cls: 'stack' }), undo = h('div'), missing = h('div', { cls: 'stack' });
   const mine = () => (roster || []).filter((r) => inClass(r) && r.name).sort((a, b) => a.num - b.num);
@@ -294,17 +298,26 @@ const checkPage = (name, states) => (watch, listen) => {
   // 두 사람이 동시에 점검해도 한 줄로 합쳐지게, 새 기록의 번호는 날짜와 학생으로 정합니다. 앱의 checkId(Models.kt)와 같습니다.
   const checkId = (n) => Number(`${date.replaceAll('-', '')}${String(parseInt(G())).padStart(2, '0')}${String(parseInt(C())).padStart(2, '0')}${String(n).padStart(3, '0')}`);
   const mark = (r, status) => { const who = { grade: G(), classNum: C(), num: String(r.num), name: r.name }; return add(name, { classKey: classKey(), ...(uniform ? {} : { studentKey: studentKey(who) }), ...who, status, date }, found(r.num) ? Number(found(r.num).id) : checkId(r.num)); };
+  // 끊겼다가 다시 연결된 직후에는 받아 둔 기록이 옛것일 수 있습니다. 서버가 답한 뒤에는 새 기록이 들어와 있으므로, 그때 남은 학생을 고릅니다.
+  const markAll = async (status, onlyMissing) => {
+    const where = classKey(), day = date;
+    await set(at(`users/${state.user.uid}/uid`), state.user.uid);
+    if (where !== classKey() || day !== date) throw new Error('그 사이 반이나 날짜가 바뀌었어요. 다시 눌러 주세요.');
+    await Promise.all(mine().filter((r) => !onlyMissing || !found(r.num)).map((r) => mark(r, status)));
+  };
   const rename = async (num, who, where = [G(), C()]) => { if (!who) throw new Error('이름을 적어 주세요.'); const sid = state.profile.schoolId, id = `${sid}-${where.join('-')}-${num}`; return set(col('roster_names', id), { id, schoolId: sid, classKey: where.join('-'), grade: where[0], classNum: where[1], num, name: who }); };
   const editName = (r) => {
     const out = btn('명단에서 빼기', async () => { await drop('roster_names', r.id); out.closest('dialog').close(); }, { cls: 'small danger', done: '명단에서 뺐어요.', ask: `${r.num}번 ${r.name} 학생을 명단에서 뺄까요?\n\n점검한 기록은 그대로 남아요.` });
     formBox(`${r.grade} ${r.classNum} ${r.num}번 이름`, [field('이름', 'name', { maxlength: 30, value: r.name, wide: true })], '저장', (d) => rename(r.num, d.name, [r.grade, r.classNum]), { done: '이름을 고쳤어요.', extra: out });
   };
   const draw = () => {
+    // 점검한 기록을 받기 전에 '남은 학생 모두'를 누르면 이미 적은 지각과 결석을 덮어쓰므로, 다 받은 뒤에 그립니다.
+    if (!roster || !checks) return box.replaceChildren(empty('불러오는 중…'));
     const rows = mine();
     const count = (s) => rows.filter((r) => found(r.num)?.status === s).length;
     box.replaceChildren(h('div', { cls: 'row' }, states.map(([s, k]) => tag(`${s} ${count(s)}`, k)), tag(`미확인 ${rows.filter((r) => !found(r.num)).length}`)),
-      h('div', { cls: 'row' }, rows.length ? [btn(`남은 학생 모두 ${states[0][0]}`, () => Promise.all(mine().filter((r) => !found(r.num)).map((r) => mark(r, states[0][0]))), { cls: 'small', done: '저장했어요.' }),
-        (uniform ? states : states.slice(0, 1)).map(([s, k]) => btn(`전체 ${s}`, () => Promise.all(mine().map((r) => mark(r, s))), { cls: `small ${k}`, yes: '바꾸기', ask: `${date}, ${G()} ${C()} 학생을 모두 '${s}'(으)로 바꿀까요?\n\n이미 점검한 학생도 바뀌어요.`, done: '저장했어요.' }))] : null,
+      h('div', { cls: 'row' }, rows.length ? [btn(`남은 학생 모두 ${states[0][0]}`, () => markAll(states[0][0], true), { cls: 'small', done: '저장했어요.' }),
+        (uniform ? states : states.slice(0, 1)).map(([s, k]) => btn(`전체 ${s}`, () => markAll(s), { cls: `small ${k}`, yes: '바꾸기', ask: `${date}, ${G()} ${C()} 학생을 모두 '${s}'(으)로 바꿀까요?\n\n이미 점검한 학생도 바뀌어요.`, done: '저장했어요.' }))] : null,
         btn('+ 학생 한 명', (where = [G(), C()]) => formBox(`${where.join(' ')} 학생 추가`, [field('번호', 'num', { type: 'number', min: 1, max: 60 }), field('이름', 'name', { maxlength: 30 })], '추가', (d) => { if (mine().some((r) => r.num === Number(d.num))) throw new Error('이미 있는 번호예요.'); return rename(Number(d.num), d.name, where); }, { done: '명단에 추가했어요.' }), { cls: 'small' })),
       table(['번호', '이름', '상태'], rows.map((r) => [r.num, h('span', {}, r.name, ' ', btn('✏️', () => editName(r), { cls: 'small icon', 'aria-label': `${r.name} 이름 고치기` })), h('div', { cls: 'row' }, states.map(([s, k]) => btn(s, () => mark(r, s), { cls: `small ${k}`, 'aria-pressed': String(found(r.num)?.status === s) })))]), '이 반의 명단이 없어요. 아래에서 이름을 먼저 등록해 주세요.'));
     const none = checks.filter((c) => c.date === date && c.status === '미착용');
@@ -350,7 +363,7 @@ const checkPage = (name, states) => (watch, listen) => {
   if (anyClass()) listen(col('roster_backups'), (s) => { backups = list(s); draw(); });
   else listen(col('roster_backups', classKey()), (s) => { backups = s.exists() ? [s.val()] : []; draw(); });
   listen(part(name), (s) => { checks = list(s); draw(); });
-  return [card(null, picker, box, h('div', { cls: 'row' }, !uniform && copyBtns('고른 달 출석', () => attendanceRows(mine(), checks, G(), C(), date.slice(0, 7)), '고른 달 엑셀용 복사'), clearBtn(name, () => checks, `${anyClass() ? '이 반뿐 아니라 모든 반' : '우리 반'}, 모든 날짜의 ${uniform ? '교복 점검' : '출석'} 기록을 지워요.`))), uniform && h('div', { cls: 'a-red' }, card(`📊 고른 날짜의 ${anyClass() ? '전체' : '우리 반'} 미착용자 목록`, missing)), card('📋 이름 일괄 등록', empty('번호 순서대로 한 줄에 한 명씩 적어 주세요. 위에서 고른 반의 기존 명단을 바꿔요.'),
+  return [card(null, picker, box, h('div', { cls: 'row' }, !uniform && copyBtns('고른 달 출석', () => attendanceRows(mine(), checks || [], G(), C(), date.slice(0, 7)), '고른 달 엑셀용 복사'), clearBtn(name, () => checks || [], `${anyClass() ? '이 반뿐 아니라 모든 반' : '우리 반'}, 모든 날짜의 ${uniform ? '교복 점검' : '출석'} 기록을 지워요.`))), uniform && h('div', { cls: 'a-red' }, card(`📊 고른 날짜의 ${anyClass() ? '전체' : '우리 반'} 미착용자 목록`, missing)), card('📋 이름 일괄 등록', empty('번호 순서대로 한 줄에 한 명씩 적어 주세요. 위에서 고른 반의 기존 명단을 바꿔요.'),
     form([field('이름', 'names', { area: true, wide: true, placeholder: '강하늘\n김바다' })], '명단 저장', (d) => saveRoster(d.names.split('\n'), '명단을 바꿀까요?'), { done: '명단을 저장했어요.' }), undo)];
 };
 
@@ -424,21 +437,23 @@ const funds = (watch) => [
 
 /* ---------- 투표: 누가 투표했는지만 남고 무엇을 골랐는지는 저장하지 않습니다 ---------- */
 // scope 가 'class' 면 그 반만, 없거나 'school' 이면 학교 전체가 참여합니다.
-const inScope = (v) => v.scope !== 'class' || (v.grade === state.profile.grade && v.classNum === state.profile.classNum);
+const inScope = (v) => v.scope !== 'class' || myClass(v.grade, v.classNum);
+// 반장은 자기 반 투표만 만들고, 마감하고, 지웁니다.
+const mayVoteAdmin = (v) => anyClass() || (can('leader') && v.scope === 'class' && inScope(v));
 const votes = (watch) => [
-  watch(col('votes'), (s) => { const a = newest(list(s)).filter((v) => inScope(v) || can('teacher')); return a.length ? a.map((v) => {
+  watch(col('votes'), (s) => { const a = newest(list(s)).filter((v) => inScope(v) || anyClass()); return a.length ? a.map((v) => {
     const labels = v.optionsData.split('\n').map((o) => o.split('::')[0]), total = v.total || 0, voted = v.voters?.[state.user.uid], open = v.status === 'open';
     return card(v.question, h('div', { cls: 'row' }, tag(v.scope === 'class' ? `${v.grade}학년 ${v.classNum}반` : '학교 전체'), open ? tag('진행 중', 'ok') : tag('마감'), tag(`${total}명 참여`), voted && tag('참여함')),
       labels.map((l, i) => { const n = v.tally?.[`o${i}`] || 0; return open && !voted && inScope(v)
         ? btn(l, () => update(col('votes', v.id), { [`tally/o${i}`]: increment(1), total: increment(1), [`voters/${state.user.uid}`]: true }), { done: '투표했어요.' })
         : h('div', {}, h('div', { cls: 'row between' }, h('span', {}, l), h('span', {}, `${n}표 (${total ? Math.floor((n / total) * 100) : 0}%)`)), h('div', { cls: 'bar' }, h('i', { style: `width:${total ? (n / total) * 100 : 0}%` }))); }),
-      can('leader') && h('div', { cls: 'row' }, open && btn('마감', () => set(col('votes', `${v.id}/status`), 'closed'), { cls: 'small', ask: '투표를 마감할까요? 다시 열 수 없어요.' }), btn('삭제', () => drop('votes', v.id), { cls: 'small danger', ask: '투표와 결과를 삭제할까요?' })));
+      mayVoteAdmin(v) && h('div', { cls: 'row' }, open && btn('마감', () => set(col('votes', `${v.id}/status`), 'closed'), { cls: 'small', ask: '투표를 마감할까요? 다시 열 수 없어요.' }), btn('삭제', () => drop('votes', v.id), { cls: 'small danger', ask: '투표와 결과를 삭제할까요?' })));
   }) : card(null, empty('아직 투표가 없어요.')); }),
   can('leader') && card('🗳️ 새 투표 개설', form([field('질문', 'question', { maxlength: 100, wide: true }), field('선택지 (한 줄에 하나, 2~6개)', 'options', { area: true, wide: true }),
-    field('참여 범위', 'scope', { options: [['school', '학교 전체'], ['class', '한 반만']] }), field('학년 (한 반만일 때)', 'grade', { type: 'number', min: 1, max: 6, value: state.profile.grade }), field('반 (한 반만일 때)', 'classNum', { type: 'number', min: 1, max: 30, value: state.profile.classNum })], '만들기', (d) => {
+    anyClass() ? [field('참여 범위', 'scope', { options: [['school', '학교 전체'], ['class', '한 반만']] }), field('학년 (한 반만일 때)', 'grade', { type: 'number', min: 1, max: 6, value: state.profile.grade }), field('반 (한 반만일 때)', 'classNum', { type: 'number', min: 1, max: 30, value: state.profile.classNum })] : h('p', { cls: 'wide muted' }, `우리 반(${state.profile.grade}학년 ${state.profile.classNum}반) 투표로 만들어요. 학교 전체 투표는 학생회나 선생님이 만들 수 있어요.`)], '만들기', (d) => {
     const o = [...new Set(d.options.split('\n').map((x) => x.replaceAll('::', ':').trim()).filter(Boolean))];
     if (o.length < 2 || o.length > 6) throw new Error('서로 다른 선택지를 2~6개 적어 주세요.');
-    return add('votes', { question: d.question, scope: d.scope, grade: String(Number(d.grade)), classNum: String(Number(d.classNum)), status: 'open', date: today(), optionsData: o.map((x) => `${x}::0`).join('\n'), votersData: '', total: 0, tally: { o0: 0, o1: 0, o2: 0, o3: 0, o4: 0, o5: 0 } });
+    return add('votes', { question: d.question, scope: d.scope ?? 'class', grade: String(Number(d.grade ?? state.profile.grade)), classNum: String(Number(d.classNum ?? state.profile.classNum)), status: 'open', date: today(), optionsData: o.map((x) => `${x}::0`).join('\n'), votersData: '', total: 0, tally: { o0: 0, o1: 0, o2: 0, o3: 0, o4: 0, o5: 0 } });
   }, { done: '투표를 만들었어요.' })),
 ];
 
@@ -635,7 +650,7 @@ async function bigPhoto(x) {
 const dropLost = (x) => update(at('/'), Object.fromEntries(['lost_items', 'lost_photos'].map((n) => [`${n}/${state.profile.schoolId}/${x.id}`, null])));
 let lostRows = [];
 const lost = (watch) => [
-  can('leader') && h('div', {}, clearBtn('lost_items', () => lostRows, '우리 학교의 분실물 기록과 사진을 모두 지워요.', () => Object.fromEntries(lostRows.map((x) => [`lost_photos/${state.profile.schoolId}/${x.id}`, null])))),
+  anyClass() && h('div', {}, clearBtn('lost_items', () => lostRows, '우리 학교의 분실물 기록과 사진을 모두 지워요.', () => Object.fromEntries(lostRows.map((x) => [`lost_photos/${state.profile.schoolId}/${x.id}`, null])))),
   watch(col('lost_items'), (s) => { const a = lostRows = newest(list(s)); return a.length ? h('div', { cls: 'grid' }, a.map((x) => card(x.name,
     x.photoBase64 && (x.hasPhoto ? btn(h('img', { cls: 'photo', alt: `${x.name} 사진 크게 보기`, src: jpg(x.photoBase64) }), () => bigPhoto(x), { cls: 'thumb' }) : h('img', { cls: 'photo', alt: `${x.name} 사진`, src: jpg(x.photoBase64) })),
     h('div', { cls: 'row' }, x.status === '찾아감' ? tag('찾아감', 'ok') : tag('보관중', 'warn'), h('span', { cls: 'muted' }, `${x.location} · ${x.date}`), x.claimant && h('span', { cls: 'good' }, `찾아간 사람: ${x.claimant}`)),
@@ -683,7 +698,7 @@ const byClass = (a, b) => Number(b.role === 'teacher') - Number(a.role === 'teac
 const changeRole = async (u, box) => {
   const role = box.value;
   const yes = await askBox(`${u.displayName} 님의 역할을 '${ROLES[u.role]}'에서 '${ROLES[role]}'(으)로 바꿀까요?${role === 'teacher' ? '\n\n교사는 모든 기록을 보고 지울 수 있고, 다른 사람의 역할도 바꿀 수 있어요.' : ''}`, { yes: '바꾸기', danger: role === 'teacher' });
-  if (!yes || !(await run(() => update(at(`users/${u.id}`), { role }), '역할을 바꿨어요.'))) box.value = u.role;
+  if (!yes || !(await run(async () => update(at('/'), { [`users/${u.id}/role`]: role, ...(await (role === 'teacher' ? takeOver(null, u.id) : takeOver(u.id))) }), '역할을 바꿨어요.'))) box.value = u.role;
 };
 const memberTable = (users, access) => table(['이름', '학년·반·번호', '역할', '기록 보기', ''], users.map((u) => {
   const me = u.id === state.user.uid, now = access[u.id];

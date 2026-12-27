@@ -49,9 +49,14 @@ class AuthRepository {
 
     fun schoolFlow(schoolId: String): Flow<SchoolInfo?> = values(root.child("schools").child(schoolId)).map { s ->
         if (!s.exists()) null else SchoolInfo(
-            SchoolEntity(schoolId, s.str("name"), s.str("inviteCode"), s.long("createdAt")), s.str("neisOffice"), s.str("neisCode")
+            SchoolEntity(schoolId, s.str("name"), "", s.long("createdAt")), s.str("neisOffice"), s.str("neisCode")
         )
     }
+
+    private fun ofSchool(path: String, schoolId: String) = root.child(path).orderByChild("schoolId").equalTo(schoolId)
+
+    /** 우리 학교의 초대 코드. 교사만 읽을 수 있습니다. */
+    fun inviteCodeFlow(schoolId: String): Flow<String> = values(ofSchool("invite_codes", schoolId)).map { it.children.firstOrNull()?.key.orEmpty() }
 
     /** 예전 버전에서 아이디로 가입한 회원은 아이디와 비밀번호를 그대로 씁니다. web/js/auth.js 와 같아야 합니다. */
     suspend fun signIn(emailOrId: String, password: String) {
@@ -103,10 +108,14 @@ class AuthRepository {
         val invite = root.child("invite_codes").child(code).get().awaitTask()
         val schoolId = invite?.child("schoolId")?.value?.toString()
             ?: throw UserMessageException("초대 코드를 찾을 수 없어요. 다시 확인해 주세요.")
+        val uid = requireUid()
+        if (root.child("users").child(uid).child("schoolId").get().awaitTask()?.value == schoolId) throw UserMessageException("이미 이 학교에 있어요. 초대 코드 칸을 비우고 저장해 주세요.")
+        val before = root.child("class_locks").child(schoolId).child(uid).get().awaitTask()?.value?.toString()
+        if (before != null && before != "${number(grade)}-${number(classNum)}")
+            throw UserMessageException("전에 이 학교에서 ${before.substringBefore('-')}학년 ${before.substringAfter('-')}반이었어요. 그 반으로 들어온 뒤 선생님께 바꿔 달라고 해 주세요.")
         saveProfile(displayName, "student", schoolId, grade, classNum, num, code)
         // 자기가 만든 학교로 돌아온 사람은 다시 교사가 됩니다. web/js/auth.js 의 join 과 같습니다.
-        val uid = requireUid()
-        if (root.child("schools").child(schoolId).child("ownerUid").get().awaitTask()?.value == uid) setMemberRole(uid, "teacher")
+        if (root.child("schools").child(schoolId).child("ownerUid").get().awaitTask()?.value == uid) root.child("users").child(uid).updateChildren(mapOf("role" to "teacher")).awaitTask()
     }
 
     /** 하나뿐인 교사가 떠나면 학교를 관리할 사람이 없으므로 막습니다. 혼자 있는 학교는 떠날 수 있습니다. web/js/auth.js 와 같습니다. */
@@ -126,7 +135,7 @@ class AuthRepository {
         val code = newCode()
         root.child("schools").child(schoolId).setValue(
             mapOf(
-                "schoolId" to schoolId, "name" to name.trim().take(60), "inviteCode" to code, "createdAt" to System.currentTimeMillis(),
+                "schoolId" to schoolId, "name" to name.trim().take(60), "createdAt" to System.currentTimeMillis(),
                 "ownerUid" to uid, "neisOffice" to neis?.officeCode, "neisCode" to neis?.schoolCode
             )
         ).awaitTask()
@@ -141,24 +150,39 @@ class AuthRepository {
     }
 
     /** 옛 코드를 함께 지워, 퍼진 코드로는 더 이상 가입할 수 없게 합니다. */
-    suspend fun changeInviteCode(schoolId: String, old: String) {
-        root.updateChildren(codeChange(schoolId, old)).awaitTask()
+    suspend fun changeInviteCode(schoolId: String) {
+        root.updateChildren(codeChange(schoolId) + takeOver(schoolId, null)).awaitTask()
     }
 
-    private fun codeChange(schoolId: String, old: String): Map<String, Any?> {
+    private suspend fun codeChange(schoolId: String): Map<String, Any?> {
         val code = newCode()
-        val changes = mutableMapOf<String, Any?>("schools/$schoolId/inviteCode" to code, "invite_codes/$code" to mapOf("inviteCode" to code, "schoolId" to schoolId))
-        if (old.isNotEmpty()) changes["invite_codes/$old"] = null
-        return changes
+        val old = ofSchool("invite_codes", schoolId).get().awaitTask()!!.children.associate { "invite_codes/${it.key}" to null }
+        return old + ("invite_codes/$code" to mapOf("inviteCode" to code, "schoolId" to schoolId))
+    }
+
+    /** 학교를 만든 사람은 코드 없이도 교사가 될 수 있습니다. 그 사람이 교사가 아니게 되면([gone]) 지금 바꾸는 교사가 이어받습니다. [back] 은 다시 교사가 되는 사람입니다. web/js/auth.js 와 같습니다. */
+    private suspend fun takeOver(schoolId: String, gone: String?, back: String? = null): Map<String, Any?> {
+        val owner = root.child("schools").child(schoolId).child("ownerUid").get().awaitTask()?.value
+        if (owner != null && owner == back) return emptyMap()
+        if (owner != gone && ofSchool("users", schoolId).get().awaitTask()!!.children.any { it.key == owner && it.child("role").value == "teacher" }) return emptyMap()
+        return mapOf("schools/$schoolId/ownerUid" to requireUid())
+    }
+
+    /** 학교를 떠날 때 있던 반을 남깁니다. 돌아올 때 다른 반이 되지 못하게 서버가 이 기록과 견줍니다. web/js/auth.js 와 같습니다. */
+    private suspend fun lockClass(): Map<String, Any?> {
+        val uid = requireUid()
+        val me = root.child("users").child(uid).get().awaitTask()
+        if (me == null || !me.child("grade").exists() || me.str("role") == "teacher") return emptyMap()
+        return mapOf("class_locks/${me.str("schoolId")}/$uid" to "${me.str("grade")}-${me.str("classNum")}")
     }
 
     private suspend fun saveProfile(name: String, role: String, schoolId: String, grade: String, classNum: String, num: String, joinCode: String?) {
         val uid = requireUid()
-        root.child("users").child(uid).setValue(
-            mapOf(
+        root.updateChildren(
+            lockClass() + ("users/$uid" to mapOf(
                 "uid" to uid, "displayName" to validName(name), "role" to role, "schoolId" to schoolId, "joinCode" to joinCode,
                 "grade" to number(grade), "classNum" to number(classNum), "num" to number(num), "createdAt" to System.currentTimeMillis()
-            )
+            ))
         ).awaitTask()
     }
 
@@ -171,15 +195,17 @@ class AuthRepository {
         ).awaitTask()
     }
 
-    suspend fun setMemberRole(uid: String, role: String) { root.child("users").child(uid).updateChildren(mapOf("role" to role)).awaitTask() }
+    suspend fun setMemberRole(schoolId: String, uid: String, role: String) {
+        root.updateChildren(mapOf<String, Any?>("users/$uid/role" to role) + takeOver(schoolId, if (role == "teacher") null else uid, if (role == "teacher") uid else null)).awaitTask()
+    }
 
     /** 학생은 자기 학년과 반을 바꿀 수 없으므로 교사가 바꿉니다. */
     suspend fun setMemberClass(uid: String, grade: String, classNum: String, num: String) {
         root.child("users").child(uid).updateChildren(mapOf("grade" to number(grade), "classNum" to number(classNum), "num" to number(num))).awaitTask()
     }
 
-    /** [oldCode] 를 주면 초대 코드도 함께 바꿔, 내보낸 사람이 알고 있는 코드로 다시 들어오지 못하게 합니다. */
-    suspend fun removeMember(schoolId: String, uid: String, oldCode: String?) = erase(schoolId, uid, if (oldCode == null) emptyMap() else codeChange(schoolId, oldCode))
+    /** [newCode] 면 초대 코드도 함께 바꿔, 내보낸 사람이 알고 있는 코드로 다시 들어오지 못하게 합니다. */
+    suspend fun removeMember(schoolId: String, uid: String, newCode: Boolean) = erase(schoolId, uid, takeOver(schoolId, uid) + if (newCode) codeChange(schoolId) else emptyMap())
 
     /** 회원 정보와 "내 기록" 권한을 함께 지웁니다. */
     private suspend fun erase(schoolId: String, uid: String, more: Map<String, Any?> = emptyMap()) {
@@ -193,7 +219,7 @@ class AuthRepository {
         keepTeacher()
         // 오답노트는 본인만 보는 것이라 함께 지웁니다.
         val mine = if (schoolId.isEmpty()) emptyList() else root.child("wrong_answers").child(schoolId).orderByChild("studentUid").equalTo(user.uid).get().awaitTask()?.children?.mapNotNull { it.key }.orEmpty()
-        erase(schoolId, user.uid, mine.associate { "wrong_answers/$schoolId/$it" to null })
+        erase(schoolId, user.uid, lockClass() + mine.associate { "wrong_answers/$schoolId/$it" to null })
         user.delete().awaitTask()
     }
 

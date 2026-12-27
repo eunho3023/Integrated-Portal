@@ -466,7 +466,7 @@ fun VoteTab(viewModel: MainViewModel) {
     var voteForClass by remember { mutableStateOf(false) }
 
     val filteredVotes = votes.filter {
-        it.grade.isEmpty() || (it.grade == selectedGradeLocal && it.classNum == selectedClassLocal && (viewModel.canVote(it) || viewModel.isTeacher()))
+        it.grade.isEmpty() || (it.grade == selectedGradeLocal && it.classNum == selectedClassLocal && (viewModel.canVote(it) || viewModel.isStaffUp()))
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -476,7 +476,7 @@ fun VoteTab(viewModel: MainViewModel) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("🗳️ 학급 투표 및 의사결정", color = NeonMagenta, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            Button(
+            if (viewModel.isLeaderUp()) Button(
                 onClick = { showCreateDialog = true },
                 colors = ButtonDefaults.buttonColors(containerColor = NeonMagenta.copy(alpha = 0.15f), contentColor = NeonMagenta),
                 shape = RoundedCornerShape(6.dp)
@@ -583,7 +583,7 @@ fun VoteTab(viewModel: MainViewModel) {
                         }
                     }
 
-                    if (!isClosed && viewModel.isLeaderUp()) {
+                    if (!isClosed && viewModel.canManageVote(vote)) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = {
@@ -596,7 +596,7 @@ fun VoteTab(viewModel: MainViewModel) {
                             Text("투표 종료 및 마감", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    if (viewModel.isLeaderUp()) key(vote.id) {
+                    if (viewModel.canManageVote(vote)) key(vote.id) {
                         TextButton(onClick = askBeforeClear("'${vote.question}' 투표와 결과를 지워요.", "투표를 삭제할까요?", "삭제") { viewModel.deleteVote(vote) }, modifier = Modifier.align(Alignment.End)) {
                             Text("🗑 삭제", color = NeonRed, fontSize = 12.sp)
                         }
@@ -627,7 +627,9 @@ fun VoteTab(viewModel: MainViewModel) {
                         label = { Text("선택지 (쉼표 구분)") },
                         colors = TextFieldDefaults.colors(focusedContainerColor = PanelSolid, unfocusedContainerColor = PanelSolid, focusedTextColor = SpaceText, unfocusedTextColor = SpaceText)
                     )
-                    listOf(false to "학교 전체", true to "${selectedGradeLocal}학년 ${selectedClassLocal}반만").forEach { (forClass, label) ->
+                    // 반장은 자기 반 투표만 만듭니다.
+                    if (!viewModel.isStaffUp()) Text("우리 반(${viewModel.myGrade()}학년 ${viewModel.myClass()}반) 투표로 만들어요. 학교 전체 투표는 학생회나 선생님이 만들 수 있어요.", color = SpaceTextSoft, fontSize = 12.sp)
+                    else listOf(false to "학교 전체", true to "${selectedGradeLocal}학년 ${selectedClassLocal}반만").forEach { (forClass, label) ->
                         Row(modifier = Modifier.fillMaxWidth().clickable { voteForClass = forClass }, verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = voteForClass == forClass, onClick = { voteForClass = forClass })
                             Text(label, color = SpaceText, fontSize = 13.sp)
@@ -642,7 +644,8 @@ fun VoteTab(viewModel: MainViewModel) {
                         viewModel.showToast("⚠️ 안건과 선택지 2~6개를 적어 주세요.")
                         return@TextButton
                     }
-                    viewModel.addVote(voteQuestion, if (voteForClass) selectedGradeLocal else "", if (voteForClass) selectedClassLocal else "", opts)
+                    if (!viewModel.isStaffUp()) viewModel.addVote(voteQuestion, viewModel.myGrade(), viewModel.myClass(), opts)
+                    else viewModel.addVote(voteQuestion, if (voteForClass) selectedGradeLocal else "", if (voteForClass) selectedClassLocal else "", opts)
                     showCreateDialog = false
                     voteQuestion = ""
                     voteOptionsText = ""
@@ -944,7 +947,7 @@ fun LostTab(viewModel: MainViewModel) {
             }
         }
 
-        if (viewModel.lostAdminUnlocked) {
+        if (viewModel.isStaffUp()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
