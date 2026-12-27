@@ -431,7 +431,7 @@ fun AppScaffold() {
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "🏫 소속: ${currentSchool?.name ?: "지정안됨"} (초대코드: ${currentSchool?.inviteCode ?: ""})",
+                            text = "🏫 소속: ${currentSchool?.name ?: "지정안됨"}${if (viewModel.isTeacher()) " (초대코드: ${viewModel.inviteCode})" else ""}",
                             color = SpaceTextSoft,
                             fontSize = 10.sp,
                             maxLines = 1,
@@ -699,7 +699,7 @@ fun EditProfileModalDialog(
     var classNumText by remember { mutableStateOf(currentUser.classNum) }
     var numText by remember { mutableStateOf(currentUser.num) }
     // 학년과 반은 교사만 바꿉니다. 다른 학교로 옮길 때는 새 학년과 반을 적습니다.
-    val moving = inviteCodeText.trim().let { it.isNotEmpty() && !it.equals(currentSchool?.inviteCode, ignoreCase = true) }
+    val moving = inviteCodeText.isNotBlank()
     val canEditClass = viewModel.isTeacher() || moving
     val save = {
         viewModel.updateCurrentUserInfo(
@@ -1026,8 +1026,8 @@ fun HomeScreen(viewModel: MainViewModel) {
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            Text(
-                                text = "초대 코드: ${currentSchool?.inviteCode ?: "-"}",
+                            if (viewModel.isTeacher()) Text(
+                                text = "초대 코드: ${viewModel.inviteCode.ifEmpty { "-" }}",
                                 color = SpaceTextSoft,
                                 fontSize = 11.sp
                             )

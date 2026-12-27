@@ -67,6 +67,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var currentSchool by mutableStateOf<SchoolEntity?>(null)
         private set
+    /** 우리 학교의 초대 코드. 교사가 아니면 비어 있습니다. */
+    var inviteCode by mutableStateOf("")
+        private set
     var isAuthModalVisible by mutableStateOf(false)
 
     // Active tab state
@@ -187,6 +190,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (id.isEmpty()) flowOf(null)
                 else authRepository.schoolFlow(id).catch { Log.w("MainViewModel", "학교 정보를 읽지 못함", it); emit(null) }
             }.collect { schoolInfo = it; currentSchool = it?.school }
+        }
+        viewModelScope.launch {
+            snapshotFlow { currentUser?.takeIf { it.role == "teacher" }?.schoolId.orEmpty() }.flatMapLatest { id ->
+                if (id.isEmpty()) flowOf("") else authRepository.inviteCodeFlow(id).catch { Log.w("MainViewModel", "초대 코드를 읽지 못함", it); emit("") }
+            }.collect { inviteCode = it }
         }
 
         viewModelScope.launch { repository.erasePasswords() }
@@ -466,7 +474,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         account(onResult) { needInternet(); authRepository.createSchool(schoolName, neis, name) }
 
     fun setMemberRole(user: UserEntity, role: String) =
-        account({ showToast(it ?: "👥 ${user.displayName}님의 역할을 바꿨습니다.") }) { needInternet(); authRepository.setMemberRole(user.uid, role) }
+        account({ showToast(it ?: "👥 ${user.displayName}님의 역할을 바꿨습니다.") }) { needInternet(); authRepository.setMemberRole(user.schoolId, user.uid, role) }
 
     fun setMemberClass(user: UserEntity, grade: String, classNum: String, num: String, onResult: (String?) -> Unit) = account({
         if (it == null) showToast("👥 ${user.displayName}님의 학년과 반을 바꿨습니다.")
@@ -475,12 +483,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun changeInviteCode() {
         val school = currentSchool ?: return
-        account({ showToast(it ?: "🔑 새 초대 코드를 만들었습니다.") }) { needInternet(); authRepository.changeInviteCode(school.schoolId, school.inviteCode) }
+        account({ showToast(it ?: "🔑 새 초대 코드를 만들었습니다.") }) { needInternet(); authRepository.changeInviteCode(school.schoolId) }
     }
 
     fun removeMember(user: UserEntity, newCode: Boolean) {
-        val oldCode = if (newCode) currentSchool?.inviteCode.orEmpty() else null
-        account({ showToast(it ?: if (newCode) "👥 ${user.displayName}님을 내보내고 초대 코드를 새로 만들었습니다." else "👥 ${user.displayName}님을 학교에서 내보냈습니다.") }) { needInternet(); authRepository.removeMember(user.schoolId, user.uid, oldCode) }
+        account({ showToast(it ?: if (newCode) "👥 ${user.displayName}님을 내보내고 초대 코드를 새로 만들었습니다." else "👥 ${user.displayName}님을 학교에서 내보냈습니다.") }) { needInternet(); authRepository.removeMember(user.schoolId, user.uid, newCode) }
     }
 
     fun logout() {
@@ -506,7 +513,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }) {
         needInternet()
         val code = inviteCode.trim().uppercase()
-        if (code.isNotEmpty() && code != currentSchool?.inviteCode) {
+        if (code.isNotEmpty()) {
             authRepository.keepTeacher()
             authRepository.joinSchool(code, newDisplayName, newGrade, newClassNum, newNum)
         }
@@ -554,12 +561,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: com.google.firebase.database.DatabaseException) {
             Log.w("MainViewModel", "$what 저장 실패", e)
             showToast(refused)
+        } catch (e: UserMessageException) {
+            showToast("⏳ ${e.message}")
         }
     }
 
     private fun rentedCount(itemName: String) = rentals.value.count { it.item == itemName && it.status == "대여중" }
 
-    fun addStockItem(name: String, totalQty: Int) {
+    /** 새 물품을 넣습니다. 이미 있는 물품의 수량은 updateStockQty 로만 바꿉니다. 저장이 끝나면 [onSaved] 를 부릅니다. */
+    fun addStockItem(name: String, totalQty: Int, onSaved: () -> Unit) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         if (name.any { it in ".#$[]/" }) {
             showToast("⚠️ 물품 이름에 . # $ [ ] / 는 쓸 수 없습니다.")
@@ -567,9 +577,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
-            val stock = ItemStockEntity("$schoolId-$name", schoolId, name, totalQty)
-            repository.insertItemStock(stock)
-            showToast("⚙️ $name ${totalQty}개 추가 완료.")
+            if (itemStocks.value.any { it.itemName == name }) { showToast("⚠️ '$name'은(는) 이미 있어요. 수량은 재고 현황에서 바꿔 주세요."); return@launch }
+            saveOnline("물품", "🎒 '$name' ${totalQty}개를 추가했어요.", "❌ 이미 있는 물품이거나 추가할 권한이 없어요.") { repository.addItemStock(ItemStockEntity("$schoolId-$name", schoolId, name, totalQty)); onSaved() }
         }
     }
 
@@ -585,7 +594,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearRentals() {
-        if (!allow(isLeaderUp(), "반장·실장")) return
+        if (!allow(isStaffUp(), "학생회")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
             saveRental("⚠️ 모든 대여 기록이 삭제되었습니다.", "❌ 방금 바뀐 대여 기록이 있어요. 다시 해 주세요.") { repository.clearRentals(schoolId, rentals.value.map { it.id }, itemStocks.value) }
@@ -732,35 +741,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun nobody(noRoster: Boolean) = if (noRoster) "⚠️ 이 반의 명단이 없어요. 이름을 먼저 등록해 주세요." else "✅ 남은 학생이 없어요. 모두 점검했어요."
-
-    fun bulkSetUniformStatus(grade: String, classNum: String, status: String, date: String, onlyMissing: Boolean = false) {
+    /**
+     * 한 반을 한꺼번에 점검합니다. 폰에 남은 옛 자료를 믿으면 다른 사람이 적은 지각과 결석을 덮어쓰므로, 서버에 있는 기록을 먼저 확인합니다.
+     * [onlyMissing] 이면 이미 점검한 학생은 그대로 둡니다. [save] 는 점검할 학생과 기록 id 를 받습니다.
+     */
+    private fun markAll(path: String, grade: String, classNum: String, date: String, onlyMissing: Boolean, done: String, save: suspend (String, List<Pair<RosterNameEntity, Long>>) -> Unit) {
         if (!allow(isLeaderUp(), "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
-            val roster = getRosterForClass(grade, classNum)
-            val list = mutableListOf<UniformCheckEntity>()
-            // onlyMissing 이면 이미 점검한 학생은 그대로 둡니다.
-            val named = roster.filter { it.name.isNotBlank() }
-            named.filter { s -> !onlyMissing || uniformChecks.value.none { it.grade == grade && it.classNum == classNum && it.num == s.num.toString() && it.date == date } }.forEach { student ->
-                list.add(
-                    UniformCheckEntity(
-                        uniformChecks.value.find { it.grade == grade && it.classNum == classNum && it.num == student.num.toString() && it.date == date }?.id ?: checkId(date, grade, classNum, student.num.toString()),
-                        schoolId,
-                        grade,
-                        classNum,
-                        student.num.toString(),
-                        student.name,
-                        status,
-                        date
-                    )
-                )
-            }
-            if (list.isEmpty()) { showToast(nobody(named.isEmpty())); return@launch }
-            repository.insertUniformChecks(list)
-            showToast("✅ 일괄 $status 상태로 점검 완료!")
+            try {
+                needInternet()
+                // 방금 다시 연결됐으면, 서버가 답할 때까지 기다려야 새 기록이 들어와 있습니다.
+                val now = withTimeoutOrNull(10_000) { authRepository.awaitSent(); repository.checksNow(path, schoolId, "$grade-$classNum", date) }
+                    ?: throw UserMessageException("연결이 느려서 점검하지 못했어요. 잠시 뒤 다시 해 주세요.")
+                val named = getRosterForClass(grade, classNum).filter { it.name.isNotBlank() }
+                val list = named.filter { !onlyMissing || "${it.num}" !in now }.map { it to (now["${it.num}"] ?: checkId(date, grade, classNum, "${it.num}")) }
+                if (list.isEmpty()) { showToast(nobody(named.isEmpty())); return@launch }
+                save(schoolId, list)
+                showToast(done)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) { Log.w("MainViewModel", "한꺼번에 점검하지 못함", e); showToast("⚠️ ${AuthRepository.message(e)}") }
         }
     }
+
+    private fun nobody(noRoster: Boolean) = if (noRoster) "⚠️ 이 반의 명단이 없어요. 이름을 먼저 등록해 주세요." else "✅ 남은 학생이 없어요. 모두 점검했어요."
+
+    fun bulkSetUniformStatus(grade: String, classNum: String, status: String, date: String, onlyMissing: Boolean = false) =
+        markAll("uniform_checks", grade, classNum, date, onlyMissing, "✅ 일괄 $status 상태로 점검 완료!") { schoolId, list ->
+            repository.insertUniformChecks(list.map { (s, id) -> UniformCheckEntity(id, schoolId, grade, classNum, "${s.num}", s.name, status, date) })
+        }
 
     fun deleteUniformCheck(id: Long) {
         if (!allow(isLeaderUp(), "반장·실장")) return
@@ -795,33 +804,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun bulkSetAttendanceStatus(grade: String, classNum: String, status: String, date: String, onlyMissing: Boolean = false) {
-        if (!allow(isLeaderUp(), "반장·실장")) return
-        val schoolId = currentUser?.schoolId ?: return
-        viewModelScope.launch {
-            val roster = getRosterForClass(grade, classNum)
-            val list = mutableListOf<AttendanceEntity>()
-            // onlyMissing 이면 이미 점검한 학생은 그대로 둡니다.
-            val named = roster.filter { it.name.isNotBlank() }
-            named.filter { s -> !onlyMissing || attendances.value.none { it.grade == grade && it.classNum == classNum && it.num == s.num.toString() && it.date == date } }.forEach { student ->
-                list.add(
-                    AttendanceEntity(
-                        attendances.value.find { it.grade == grade && it.classNum == classNum && it.num == student.num.toString() && it.date == date }?.id ?: checkId(date, grade, classNum, student.num.toString()),
-                        schoolId,
-                        grade,
-                        classNum,
-                        student.num.toString(),
-                        student.name,
-                        status,
-                        date
-                    )
-                )
-            }
-            if (list.isEmpty()) { showToast(nobody(named.isEmpty())); return@launch }
-            repository.insertAttendances(list)
-            showToast("✅ 일괄 $status(으)로 출결 등록!")
+    fun bulkSetAttendanceStatus(grade: String, classNum: String, status: String, date: String, onlyMissing: Boolean = false) =
+        markAll("attendances", grade, classNum, date, onlyMissing, "✅ 일괄 $status(으)로 출결 등록!") { schoolId, list ->
+            repository.insertAttendances(list.map { (s, id) -> AttendanceEntity(id, schoolId, grade, classNum, "${s.num}", s.name, status, date) })
         }
-    }
 
     fun deleteAttendance(id: Long) {
         if (!allow(isLeaderUp(), "반장·실장")) return
@@ -971,7 +957,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // VOTE OPERATIONS
     // -------------------------------------------------------------
     fun addVote(question: String, grade: String, classNum: String, options: List<String>) {
-        if (!allow(isLeaderUp(), "반장·실장")) return
+        if (!allow(isStaffUp() || (isLeaderUp() && isMyClass(grade, classNum)), if (isLeaderUp()) "학생회" else "반장·실장")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
             val id = System.currentTimeMillis()
@@ -999,12 +985,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun myClassKey(): String = "${myGrade()}학년-${myClass()}반"
 
     /** 학년이 비어 있으면 학교 전체 투표입니다. */
-    fun canVote(vote: VoteEntity): Boolean = vote.grade.isEmpty() || (vote.grade == currentUser?.grade && vote.classNum == currentUser?.classNum)
+    fun canVote(vote: VoteEntity): Boolean = vote.grade.isEmpty() || isMyClass(vote.grade, vote.classNum)
+    fun isMyClass(grade: String, classNum: String): Boolean = grade == currentUser?.grade && classNum == currentUser?.classNum
+    /** 반장은 자기 반 투표만 만들고, 마감하고, 지웁니다. */
+    fun canManageVote(vote: VoteEntity): Boolean = isStaffUp() || (isLeaderUp() && isMyClass(vote.grade, vote.classNum))
 
     fun hasVoted(vote: VoteEntity): Boolean = vote.votersData.split(",").contains(currentUser?.uid)
 
     fun closeVote(vote: VoteEntity) {
-        if (!allow(isLeaderUp(), "반장·실장")) return
+        if (!allow(canManageVote(vote), "학생회")) return
         viewModelScope.launch {
             repository.closeVote(vote)
             showToast("🔒 투표가 마감되었습니다.")
@@ -1012,7 +1001,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteVote(vote: VoteEntity) {
-        if (!allow(isLeaderUp(), "반장·실장")) return
+        if (!allow(canManageVote(vote), "학생회")) return
         viewModelScope.launch {
             repository.deleteVote(vote)
             showToast("🗑 투표를 삭제했어요.")
@@ -1215,7 +1204,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearLostData() {
-        if (!allow(isLeaderUp(), "반장·실장")) return
+        if (!allow(isStaffUp(), "학생회")) return
         val schoolId = currentUser?.schoolId ?: return
         viewModelScope.launch {
             repository.clearLostItems(schoolId, lostItems.value.map { it.id })
@@ -1321,6 +1310,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var timetablePick by mutableStateOf<Triple<String, String, String>?>(null)
     fun timetableClass(): Pair<String, String> = timetablePick?.takeIf { it.first == currentUser?.uid }?.let { it.second to it.third }
         ?: (myGrade() to myClass())
+    /** 반장은 자기 반 시간표만 고칩니다. */
+    fun canEditTimetable(): Boolean = isStaffUp() || (isLeaderUp() && timetableClass().let { isMyClass(it.first, it.second) })
     fun pickTimetableClass(grade: String, classNum: String) { timetablePick = Triple(currentUser?.uid ?: return, grade, classNum) }
 
     val timetableList: StateFlow<List<TimetableEntity>> = snapshotFlow {
@@ -1335,7 +1326,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, whileViewed, emptyList())
 
     fun saveTimetableEntry(dayOfWeek: String, period: Int, subject: String, teacherName: String = "", classroom: String = "") {
-        if (!allow(isLeaderUp(), "반장·실장")) return
+        if (!allow(canEditTimetable(), "학생회")) return
         val user = currentUser ?: return
         val (grade, classNum) = timetableClass()
         viewModelScope.launch {
@@ -1370,7 +1361,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun closeSchoolWeek() { schoolWeek = null }
 
     fun fetchSchoolWeek() {
-        if (isWeekLoading || !allow(isLeaderUp(), "반장·실장")) return
+        if (isWeekLoading || !allow(canEditTimetable(), "학생회")) return
         val info = schoolInfo ?: return
         val schoolId = currentUser?.schoolId ?: return
         val uid = currentUser?.uid
@@ -1403,12 +1394,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun importSchoolWeek() {
         val changes = schoolWeek?.second ?: return
         schoolWeek = null
-        if (!allow(isLeaderUp(), "반장·실장") || changes.any { it.schoolId != currentUser?.schoolId }) return
+        if (changes.any { it.schoolId != currentUser?.schoolId } || !allow(isStaffUp() || (isLeaderUp() && changes.all { isMyClass(it.grade, it.classNum) }), "학생회")) return
         viewModelScope.launch { repository.insertTimetables(changes); showToast("🏫 학교 시간표를 넣었어요.") }
     }
 
     fun seedDefaultTimetableForClass() {
-        if (!allow(isLeaderUp(), "반장·실장")) return
+        if (!allow(canEditTimetable(), "학생회")) return
         val user = currentUser ?: return
         val (grade, classNum) = timetableClass()
         viewModelScope.launch {

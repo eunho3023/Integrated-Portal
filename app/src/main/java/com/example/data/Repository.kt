@@ -2,7 +2,12 @@ package com.example.data
 
 import android.util.Log
 import com.google.android.gms.tasks.Task
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.DatabaseException
+import com.google.firebase.database.MutableData
 import com.google.firebase.database.ServerValue
+import com.google.firebase.database.Transaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -92,6 +97,23 @@ class AppRepository(private val appDao: AppDao, private val isOnline: () -> Bool
         // 빌려준 개수(rented)는 그대로 두고 나머지만 저장합니다.
         send("item_stocks/${stock.schoolId}/${stock.id}", mapOf("id" to stock.id, "schoolId" to stock.schoolId, "itemName" to stock.itemName, "totalQty" to stock.totalQty))
     }
+    /** 새 물품만 넣습니다. 두 사람이 동시에 넣어도 하나만 되도록 서버가 확인합니다. */
+    suspend fun addItemStock(stock: ItemStockEntity): Unit = suspendCancellableCoroutine { waiting ->
+        Fb.root.child("item_stocks").child(stock.schoolId).child(stock.id).runTransaction(object : Transaction.Handler {
+            override fun doTransaction(now: MutableData): Transaction.Result {
+                if (now.value != null) return Transaction.abort()
+                now.value = mapOf("id" to stock.id, "schoolId" to stock.schoolId, "itemName" to stock.itemName, "totalQty" to stock.totalQty)
+                return Transaction.success(now)
+            }
+            override fun onComplete(error: DatabaseError?, committed: Boolean, result: DataSnapshot?) {
+                if (!waiting.isActive) return
+                if (committed) return waiting.resume(Unit)
+                // 보낸 뒤에 끊기면 저장됐는지 알 수 없습니다. 거절된 것과 다르게 알립니다.
+                val lost = error?.code == DatabaseError.DISCONNECTED || error?.code == DatabaseError.NETWORK_ERROR
+                waiting.resumeWithException(if (lost) UserMessageException("연결이 끊겼어요. 물품이 저장됐는지 확인해 주세요.") else error?.toException() ?: DatabaseException("이미 있는 물품"))
+            }
+        }, false)
+    }
     suspend fun deleteItemStock(stock: ItemStockEntity) { appDao.deleteItemStock(stock); remove("item_stocks", stock.schoolId, listOf(stock.id)) }
 
     // 건의: 작성자는 본인만 읽을 수 있는 suggestion_authors 에만 남깁니다.
@@ -108,6 +130,11 @@ class AppRepository(private val appDao: AppDao, private val isOnline: () -> Bool
     suspend fun clearSuggestions(schoolId: String, ids: List<Long>) { appDao.clearSuggestions(schoolId); remove("suggestions", schoolId, ids) }
 
     // 명단·교복·출결
+    /** 서버에 지금 있는 한 반의 하루 점검 기록(번호 → 기록 id). [path] 는 "uniform_checks" 나 "attendances", [classKey] 는 "1학년-1반". */
+    suspend fun checksNow(path: String, schoolId: String, classKey: String, date: String): Map<String, Long> =
+        Fb.root.child(path).child(schoolId).orderByChild("classKey").equalTo(classKey).get().awaitTask()!!.children
+            // 예전 버전에서 같은 학생의 기록이 둘 생겼으면, 화면에 보이는 앞의 것을 고칩니다.
+            .filter { it.str("date") == date }.reversed().mapNotNull { s -> s.key?.toLongOrNull()?.let { s.str("num") to it } }.toMap()
     fun getRosterNamesFlow(schoolId: String): Flow<List<RosterNameEntity>> = appDao.getRosterNamesFlow(schoolId)
     suspend fun insertRosterNames(names: List<RosterNameEntity>) {
         appDao.insertRosterNames(names)
