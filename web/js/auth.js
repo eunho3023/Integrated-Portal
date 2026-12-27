@@ -87,8 +87,8 @@ export function schoolPage() {
     form([name()], '이 학교로 만들기', (d) => create(d, school), { done: '학교를 만들었어요.', keep: true }));
   const search = form([field('학교 이름', 'q', { minlength: 2, wide: true })], '학교 찾기', async ({ q }) => {
     const found = await findSchools(q);
-    results.replaceChildren(...found.map((s) => h('div', { cls: 'row between' }, h('div', {}, s.name, empty(s.address || s.region)), btn('선택', () => pick(s), { cls: 'small' }))),
-      found.length ? empty('5곳까지만 보여요. 없으면 이름을 더 정확히 적어 주세요.') : empty('찾는 학교가 없어요.'),
+    results.replaceChildren(...found.map((s) => h('div', { cls: 'row between' }, h('div', {}, s.name, empty(s.address)), btn('선택', () => pick(s), { cls: 'small' }))),
+      found.length ? empty('20곳까지만 보여요. 없으면 이름을 더 정확히 적어 주세요.') : empty('찾는 학교가 없어요.'),
       btn(`"${q}" 이름 그대로 만들기`, () => pick({ name: q }), { cls: 'small' }));
   }, { keep: true });
   return h('div', { cls: 'auth stack' }, h('h1', {}, '🏫 학교 연결'),
