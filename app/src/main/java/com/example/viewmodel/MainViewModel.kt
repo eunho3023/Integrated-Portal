@@ -14,15 +14,10 @@ import com.example.data.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitAll
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -272,42 +267,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         firestoreSyncManager.stopSync()
     }
 
-    private suspend fun fetchFromNeis(urlStr: String): String = withContext(Dispatchers.IO) {
-        var connection: HttpURLConnection? = null
-        try {
-            val url = URL(urlStr)
-            connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 5000
-            connection.readTimeout = 5000
-            connection.inputStream.bufferedReader().use { it.readText() }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            ""
-        } finally {
-            connection?.disconnect()
-        }
-    }
-
-    private val activeSchoolApiKey: String
-        get() {
-            val configKey = com.example.BuildConfig.NEIS_API_KEY
-            return if (configKey.isNullOrEmpty() || configKey == "MY_NEIS_API_KEY" || configKey == "58dd3d1833f0420cb1b15a5635252679") {
-                "58dd3d1833f0420cb1b15a5635252679"
-            } else {
-                configKey
-            }
-        }
-
     /** 학교 이름으로 교육청(NEIS) 자료를 찾습니다. */
-    suspend fun findSchools(query: String): List<NeisSchool> {
-        val name = java.net.URLEncoder.encode(query.trim(), "UTF-8")
-        val response = fetchFromNeis("https://open.neis.go.kr/hub/schoolInfo?KEY=$activeSchoolApiKey&Type=json&pIndex=1&pSize=20&SCHUL_NM=$name")
-        if (response.isEmpty()) throw UserMessageException("교육청 서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요.")
-        val rows = JSONObject(response).optJSONArray("schoolInfo")?.optJSONObject(1)?.optJSONArray("row") ?: return emptyList()
-        return (0 until rows.length()).map { rows.getJSONObject(it) }.map {
-            NeisSchool(it.optString("SCHUL_NM"), it.optString("ORG_RDNMA"), it.optString("ATPT_OFCDC_SC_CODE"), it.optString("SD_SCHUL_CODE"))
-        }
+    suspend fun findSchools(query: String): List<NeisSchool> = try { Neis.schools(query) } catch (e: java.io.IOException) {
+        Log.w("MainViewModel", "학교를 찾지 못함", e)
+        throw UserMessageException("교육청 자료를 받지 못했어요. 인터넷을 확인하고 잠시 뒤 다시 해 주세요.")
     }
 
     fun showToast(msg: String) {
@@ -1278,20 +1241,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             isMealLoading = true
             try {
-                val url = "https://open.neis.go.kr/hub/mealServiceDietInfo?KEY=$activeSchoolApiKey&Type=json&pIndex=1&pSize=5&ATPT_OFCDC_SC_CODE=${info.neisOffice}&SD_SCHUL_CODE=${info.neisCode}&MLSV_YMD=$dateYmd"
-                val response = fetchFromNeis(url)
+                val meals = Neis.meals(info.neisOffice, info.neisCode, dateYmd)
                 if (round != mealRound || schoolInfo?.neisCode != info.neisCode) return@launch
-                val json = JSONObject(response)
-                if (json.has("mealServiceDietInfo")) {
-                    val array = json.getJSONArray("mealServiceDietInfo").getJSONObject(1).getJSONArray("row")
-                    schoolMealMenu = (0 until array.length()).map { array.getJSONObject(it) }
-                        .map { Meal(it.optString("MMEAL_SC_NM", "중식"), readDishes(it.optString("DDISH_NM"))) }
-                    schoolMealInfoMessage = "✅ 교육청 NEIS 실시간 급식 정보를 불러왔습니다."
-                } else {
-                    if (json.optJSONObject("RESULT")?.optString("CODE") != "INFO-200") error("NEIS 오류")
-                    schoolMealMenu = emptyList()
-                    schoolMealInfoMessage = "🏫 급식 정보가 없거나 휴업일입니다."
-                }
+                schoolMealMenu = meals
+                schoolMealInfoMessage = if (meals.isEmpty()) "🏫 급식 정보가 없거나 휴업일입니다." else "✅ 교육청 NEIS 실시간 급식 정보를 불러왔습니다."
             } catch (e: Exception) {
                 if (round != mealRound) return@launch
                 schoolMealMenu = emptyList()

@@ -4,7 +4,6 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
-  alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
 }
 
@@ -16,8 +15,8 @@ android {
     applicationId = "com.aistudio.integratedmanager.pwkqla"
     minSdk = 24
     targetSdk = 36
-    versionCode = 325
-    versionName = "2.15.0"
+    versionCode = 326
+    versionName = "2.15.1"
 
     // -PfirebaseEmulator=true 로 빌드하면 실제 서버 대신 내 컴퓨터의 에뮬레이터에 연결합니다. 배포용에는 쓰지 마세요.
     val firebaseEmulator = providers.gradleProperty("firebaseEmulator").orNull == "true"
@@ -60,17 +59,6 @@ android {
     compose = true
     buildConfig = true
   }
-}
-
-// Configure the Secrets Gradle Plugin to use .env and .env.example files
-// to match the convention used in Web projects.
-secrets {
-  propertiesFileName = ".env"
-  defaultPropertiesFileName = ".env.example"
-  ignoreList.add("297ed53aa88c6b8ccd19cb7a")
-  ignoreList.add("[0-9].*")
-  // 앱은 AI를 쓰지 않습니다. 공개하는 앱에 AI 키가 들어가지 않게 막습니다.
-  ignoreList.add("GEMINI_API_KEY")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
